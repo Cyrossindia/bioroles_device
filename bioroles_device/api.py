@@ -38,15 +38,26 @@ INOUT_MAP = {0: "0 - In", 1: "1 - Out"}
 def _payload(**kwargs) -> dict:
 	"""Return a merged dict of everything the caller passed us, tolerant of both JSON bodies and
 	form/query-string params. Frappe passes whitelisted-function kwargs from either source into
-	kwargs already; this also folds in a raw JSON body if the caller sent one that way."""
+	kwargs already; this also folds in a raw JSON body if the caller sent one that way.
+
+	The bridge wraps the device payload inside a 'data' key to avoid Frappe interpreting a
+	top-level 'cmd' field as an RPC command name -- so we unwrap it here transparently. Callers
+	that don't wrap (e.g. a direct query-param or form-data call, or a JSON body without the
+	wrapper) still work unchanged."""
 	data = dict(kwargs) if kwargs else {}
 	try:
 		body = frappe.request.get_json(silent=True) or {}
 	except Exception:
 		body = {}
 	if isinstance(body, dict):
+		# Unwrap the bridge's {"data": {...}} envelope if present.
+		if list(body.keys()) == ["data"] and isinstance(body["data"], dict):
+			body = body["data"]
 		# Body wins where both are present -- devices send full JSON via the bridge.
 		data.update(body)
+	# 'data' may also arrive as a form-encoded kwarg from Frappe's argument coercion.
+	if isinstance(data.get("data"), dict) and len(data) == 1:
+		data = data["data"]
 	return data
 
 
