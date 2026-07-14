@@ -35,6 +35,21 @@ MODE_MAP = {0: "0 - Fingerprint", 1: "1 - Card", 2: "2 - Password"}
 INOUT_MAP = {0: "0 - In", 1: "1 - Out"}
 
 
+def _payload(**kwargs) -> dict:
+	"""Return a merged dict of everything the caller passed us, tolerant of both JSON bodies and
+	form/query-string params. Frappe passes whitelisted-function kwargs from either source into
+	kwargs already; this also folds in a raw JSON body if the caller sent one that way."""
+	data = dict(kwargs) if kwargs else {}
+	try:
+		body = frappe.request.get_json(silent=True) or {}
+	except Exception:
+		body = {}
+	if isinstance(body, dict):
+		# Body wins where both are present -- devices send full JSON via the bridge.
+		data.update(body)
+	return data
+
+
 def _get_or_create_device(sn: str, devinfo: dict = None) -> "frappe.model.document.Document":
 	if frappe.db.exists("Bio Device", sn):
 		doc = frappe.get_doc("Bio Device", sn)
@@ -68,9 +83,9 @@ def _get_or_create_device(sn: str, devinfo: dict = None) -> "frappe.model.docume
 # ---------------------------------------------------------------------------------------------
 
 @frappe.whitelist(allow_guest=True)
-def register():
+def register(**kwargs):
 	"""Handles a device `reg` message. See references/protocol.md #1."""
-	data = frappe.request.get_json()
+	data = _payload(**kwargs)
 	sn = data["sn"]
 	device = _get_or_create_device(sn, {**data.get("devinfo", {}), "cpusn": data.get("cpusn")})
 
@@ -86,9 +101,9 @@ def register():
 
 
 @frappe.whitelist(allow_guest=True)
-def ingest_logs():
+def ingest_logs(**kwargs):
 	"""Handles a device `sendlog` message. See references/protocol.md #2."""
-	data = frappe.request.get_json()
+	data = _payload(**kwargs)
 	sn = data["sn"]
 	_get_or_create_device(sn)  # bump last_seen even if reg hasn't happened this session
 
@@ -139,9 +154,9 @@ def ingest_logs():
 
 
 @frappe.whitelist(allow_guest=True)
-def ingest_user():
+def ingest_user(**kwargs):
 	"""Handles a device `senduser` message (keypad-enrolled credential push). See protocol.md #3."""
-	data = frappe.request.get_json()
+	data = _payload(**kwargs)
 	sn = data["sn"]
 	_get_or_create_device(sn)
 
@@ -172,14 +187,14 @@ def ingest_user():
 
 
 @frappe.whitelist(allow_guest=True)
-def verify_qrcode():
+def verify_qrcode(**kwargs):
 	"""Handles a device `sendqrcode` message. See protocol.md #4.
 
 	TODO: wire real QR -> user/access matching logic for your use case (e.g. a QR value that
 	encodes a visitor pass, or a pre-registered enrollid). This skeleton always denies and logs
 	nothing beyond the realtime event, since there's no defined matching rule yet.
 	"""
-	data = frappe.request.get_json()
+	data = _payload(**kwargs)
 	sn = data["sn"]
 	_get_or_create_device(sn)
 
@@ -196,11 +211,11 @@ def verify_qrcode():
 
 
 @frappe.whitelist(allow_guest=True)
-def handle_terminal_reply():
+def handle_terminal_reply(**kwargs):
 	"""Catch-all for `ret` replies to server-initiated commands the bridge doesn't otherwise need
 	to act on immediately (getuserlist pages, setuserinfo/opendoor/setdevlock acks, etc.). Matches
 	them back to a Bio Device Command Queue row where possible."""
-	data = frappe.request.get_json()
+	data = _payload(**kwargs)
 	ret = data.get("ret")
 	sn = data.get("sn")
 
@@ -231,10 +246,13 @@ def handle_terminal_reply():
 # ---------------------------------------------------------------------------------------------
 
 @frappe.whitelist(allow_guest=True)
-def pending_commands():
+def pending_commands(sn=None, **kwargs):
 	"""Returns queued server->terminal commands for a given `sn` and marks them Sent."""
-	data = frappe.request.get_json()
-	sn = data["sn"]
+	if not sn:
+		data = _payload(**kwargs)
+		sn = data.get("sn")
+	if not sn:
+		frappe.throw("sn is required")
 
 	rows = frappe.get_all(
 		"Bio Device Command Queue",
