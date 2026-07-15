@@ -287,13 +287,350 @@ def pending_commands(sn=None, **kwargs):
 
 
 # ---------------------------------------------------------------------------------------------
-# Example: how application code (a Desk button, a scheduled job) queues an outbound command
+# Whitelisted "action" methods -- called from the Bio Device Desk form's action buttons.
+# Each one queues a command into Bio Device Command Queue; the bridge picks it up on the next
+# poll (which happens right after any device message, so within seconds of the device's next
+# heartbeat / punch / etc). Returns the queued row's name so the UI can toast a confirmation.
+#
+# Every server-initiated command from the WEBSOCKET+JSON "cloud solution protocol" v2.0 is
+# covered here (25 commands, corresponding to §2 items 1-25 and 27-35 in the protocol doc).
+# Terminal-initiated commands (reg, sendlog, senduser, sendqrcode) are handled elsewhere in
+# this file -- they arrive from the device, not from a button.
 # ---------------------------------------------------------------------------------------------
+
+# =============== User management ===============
+
+@frappe.whitelist()
+def get_user_list(device: str):
+	"""§2.1 Fetch the device's full user list (paged; the device returns up to 40 users per page
+	and pagination is driven by 'stn')."""
+	return enqueue_command(device, {"cmd": "getuserlist", "stn": True})
+
+
+@frappe.whitelist()
+def get_user_info(device: str, enrollid: int, backupnum: int = 0):
+	"""§2.2 Fetch one credential slot for one user. backupnum: 0-9 fingerprint, 10 pwd, 11 card,
+	50 photo, 20-27 face, 30-37 palm."""
+	return enqueue_command(device, {
+		"cmd": "getuserinfo",
+		"enrollid": int(enrollid),
+		"backupnum": int(backupnum),
+	})
+
+
+@frappe.whitelist()
+def set_user_info(device: str, enrollid: int, name: str, backupnum: int, record, admin: int = 0):
+	"""§2.3 Push a credential to the device (download to device). `record` is a template string
+	for fingerprint/face/palm/photo, or a numeric string for card/password."""
+	return enqueue_command(device, {
+		"cmd": "setuserinfo",
+		"enrollid": int(enrollid),
+		"name": name,
+		"backupnum": int(backupnum),
+		"admin": int(admin),
+		"record": record,
+	})
+
+
+@frappe.whitelist()
+def delete_user(device: str, enrollid: int, backupnum: int = 13):
+	"""§2.4 Delete a user credential. backupnum: 0-9 = specific fingerprint slot, 10 = password,
+	11 = card, 12 = all fingerprints, 13 = everything (default). USE WITH CARE."""
+	return enqueue_command(device, {
+		"cmd": "deleteuser",
+		"enrollid": int(enrollid),
+		"backupnum": int(backupnum),
+	})
+
+
+@frappe.whitelist()
+def get_user_name(device: str, enrollid: int):
+	"""§2.5 Read just the display name of one user."""
+	return enqueue_command(device, {
+		"cmd": "getusername",
+		"enrollid": int(enrollid),
+	})
+
+
+@frappe.whitelist()
+def set_user_name(device: str, records_json: str):
+	"""§2.6 Batched rename. `records_json` = JSON list of {enrollid, name}, up to 50 entries.
+	Example: '[{"enrollid":1,"name":"Alice"},{"enrollid":2,"name":"Bob"}]'"""
+	try:
+		records = json.loads(records_json)
+	except (TypeError, ValueError):
+		frappe.throw("Invalid JSON")
+	if not isinstance(records, list):
+		frappe.throw("records_json must be a JSON list")
+	return enqueue_command(device, {
+		"cmd": "setusername",
+		"count": len(records),
+		"record": records,
+	})
+
+
+@frappe.whitelist()
+def enable_user(device: str, enrollid: int, enabled: int = 1):
+	"""§2.7 / §2.8 Enable (1) or disable (0) a user without deleting them."""
+	return enqueue_command(device, {
+		"cmd": "enableuser",
+		"enrollid": int(enrollid),
+		"enflag": int(enabled),
+	})
+
+
+@frappe.whitelist()
+def clean_users(device: str):
+	"""§2.9 Delete ALL users stored on the device. USE WITH CARE."""
+	return enqueue_command(device, {"cmd": "cleanuser"})
+
+
+# =============== Log management ===============
+
+@frappe.whitelist()
+def get_new_logs(device: str):
+	"""§2.10 Pull unsynced logs only (paged, up to 1000/page)."""
+	return enqueue_command(device, {"cmd": "getnewlog", "stn": True})
+
+
+@frappe.whitelist()
+def get_all_logs(device: str, from_date: str = None, to_date: str = None):
+	"""§2.11 Pull all logs in an optional YYYY-MM-DD date range (paged)."""
+	cmd = {"cmd": "getalllog", "stn": True}
+	if from_date:
+		cmd["from"] = from_date
+	if to_date:
+		cmd["to"] = to_date
+	return enqueue_command(device, cmd)
+
+
+@frappe.whitelist()
+def clean_logs(device: str):
+	"""§2.12 Delete ALL logs stored on the device."""
+	return enqueue_command(device, {"cmd": "cleanlog"})
+
+
+# =============== System-level ===============
+
+@frappe.whitelist()
+def init_system(device: str):
+	"""§2.13 Wipe ALL users AND ALL logs on the device (settings preserved). USE WITH CARE."""
+	return enqueue_command(device, {"cmd": "initsys"})
+
+
+@frappe.whitelist()
+def reboot_device(device: str):
+	"""§2.14 Immediate reboot. Device sends no reply -- it just reboots."""
+	return enqueue_command(device, {"cmd": "reboot"})
+
+
+@frappe.whitelist()
+def clean_admins(device: str):
+	"""§2.15 Demote all administrators on the device to normal users."""
+	return enqueue_command(device, {"cmd": "cleanadmin"})
+
+
+@frappe.whitelist()
+def sync_time(device: str):
+	"""§2.16 (settime) Push server time to the device."""
+	return enqueue_command(device, {
+		"cmd": "settime",
+		"cloudtime": frappe.utils.now(),
+	})
+
+
+@frappe.whitelist()
+def set_device_info(device: str, settings_json: str):
+	"""§2.17 Update device-wide settings (deviceid, language, volume, screensaver, verifymode,
+	sleep, userfpnum, loghint, reverifytime). Pass any subset as JSON, e.g.
+	'{"volume": 8, "verifymode": 0, "userfpnum": 3}'. See docs/protocol.md §14 for all fields."""
+	try:
+		settings = json.loads(settings_json)
+	except (TypeError, ValueError):
+		frappe.throw("Invalid JSON")
+	if not isinstance(settings, dict):
+		frappe.throw("settings_json must be a JSON object")
+	return enqueue_command(device, {"cmd": "setdevinfo", **settings})
+
+
+@frappe.whitelist()
+def get_device_info(device: str):
+	"""§2.18 Read back all device-wide settings currently in effect."""
+	return enqueue_command(device, {"cmd": "getdevinfo"})
+
+
+# =============== Access control ===============
 
 @frappe.whitelist()
 def open_door(device: str, doornum: int = None):
-	"""Example whitelisted method a Desk button could call: 'Open Door' on a Bio Device form."""
+	"""§2.19 Momentary door unlock. `doornum` (1-4) only on multi-door access controllers;
+	omit to open all doors."""
 	cmd = {"cmd": "opendoor"}
 	if doornum:
 		cmd["doornum"] = int(doornum)
+	return enqueue_command(device, cmd)
+
+
+@frappe.whitelist()
+def set_access_config(device: str, config_json: str):
+	"""§2.20 Set access-controller config (open delay, door sensor, alarms, anti-passback,
+	interlock, multi-open, Wiegand, dayzone/weekzone/lockgroup schedules). Pass any subset as
+	JSON. See docs/protocol.md §16 -- there's a lot; example minimal:
+	'{"opendelay": 5, "doorsensor": 1}'"""
+	try:
+		config = json.loads(config_json)
+	except (TypeError, ValueError):
+		frappe.throw("Invalid JSON")
+	if not isinstance(config, dict):
+		frappe.throw("config_json must be a JSON object")
+	return enqueue_command(device, {"cmd": "setdevlock", **config})
+
+
+@frappe.whitelist()
+def get_access_config(device: str):
+	"""§2.21 Read back all access-controller config from the device."""
+	return enqueue_command(device, {"cmd": "getdevlock"})
+
+
+@frappe.whitelist()
+def get_user_access(device: str, enrollid: int):
+	"""§2.22 Get a user's per-door schedule / valid time window."""
+	return enqueue_command(device, {
+		"cmd": "getuserlock",
+		"enrollid": int(enrollid),
+	})
+
+
+@frappe.whitelist()
+def set_user_access(device: str, records_json: str):
+	"""§2.23 Batched set of per-user access schedules. Example:
+	'[{"enrollid": 1, "weekzone": 1, "group": 1, "starttime": "2025-01-01 00:00:00",
+	   "endtime": "2099-12-31 23:59:00"}]'"""
+	try:
+		records = json.loads(records_json)
+	except (TypeError, ValueError):
+		frappe.throw("Invalid JSON")
+	if not isinstance(records, list):
+		frappe.throw("records_json must be a JSON list")
+	return enqueue_command(device, {
+		"cmd": "setuserlock",
+		"count": len(records),
+		"record": records,
+	})
+
+
+@frappe.whitelist()
+def delete_user_access(device: str, enrollid: int):
+	"""§2.24 Remove one user's access-schedule record from the device."""
+	return enqueue_command(device, {
+		"cmd": "deleteuserlock",
+		"enrollid": int(enrollid),
+	})
+
+
+@frappe.whitelist()
+def clean_user_access(device: str):
+	"""§2.25 Remove ALL per-user access schedules from the device."""
+	return enqueue_command(device, {"cmd": "cleanuserlock"})
+
+
+@frappe.whitelist()
+def get_device_time(device: str):
+	"""§2.26 gettime -- read the device's current clock."""
+	return enqueue_command(device, {"cmd": "gettime"})
+
+
+# =============== Questionnaire (on-device event picker) ===============
+
+@frappe.whitelist()
+def get_questionnaire(device: str):
+	"""§2.29 Read current questionnaire (event-picker) config from the device."""
+	return enqueue_command(device, {"cmd": "getquestionnaire", "stn": True})
+
+
+@frappe.whitelist()
+def set_questionnaire(device: str, config_json: str):
+	"""§2.30 Configure the on-device event picker (in/out/on-duty/off-duty style prompt).
+	Pass full config as JSON -- see docs/protocol.md §18 for the schema."""
+	try:
+		config = json.loads(config_json)
+	except (TypeError, ValueError):
+		frappe.throw("Invalid JSON")
+	if not isinstance(config, dict):
+		frappe.throw("config_json must be a JSON object")
+	return enqueue_command(device, {"cmd": "setquestionnaire", **config})
+
+
+# =============== Holidays ===============
+
+@frappe.whitelist()
+def get_holidays(device: str):
+	"""§2.31 Read all holiday entries configured on the device (up to 30)."""
+	return enqueue_command(device, {"cmd": "getholiday", "stn": True})
+
+
+@frappe.whitelist()
+def set_holidays(device: str, holidays_json: str):
+	"""§2.32 Set holiday entries (up to 30). Example:
+	'[{"name": "New Year", "startday": "01-01", "endday": "01-01", "shift": 0, "dayzone": 0}]'"""
+	try:
+		holidays = json.loads(holidays_json)
+	except (TypeError, ValueError):
+		frappe.throw("Invalid JSON")
+	if not isinstance(holidays, list):
+		frappe.throw("holidays_json must be a JSON list")
+	return enqueue_command(device, {"cmd": "setholiday", "holidays": holidays})
+
+
+# =============== User info blob / public message ===============
+
+@frappe.whitelist()
+def set_user_profile(device: str, enrollid: int, profile: str):
+	"""§2.33 Attach a free-text note (<=200 bytes) to a user (enrollid > 0) or set the device's
+	public greeting (enrollid = 0)."""
+	return enqueue_command(device, {
+		"cmd": "setuserprofile",
+		"enrollid": int(enrollid),
+		"profile": profile,
+	})
+
+
+@frappe.whitelist()
+def get_user_profile(device: str, enrollid: int):
+	"""§2.34 Read a user's free-text note (enrollid > 0) or the device's public greeting (0)."""
+	return enqueue_command(device, {
+		"cmd": "getuserprofile",
+		"enrollid": int(enrollid),
+	})
+
+
+# =============== Remote enrollment ===============
+
+@frappe.whitelist()
+def remote_enroll_user(device: str, enrollid: int, name: str, backupnum: int = 0, admin: int = 0):
+	"""§2.35 Trigger the device to prompt for a new credential capture. flag=10 means the device
+	prompts the person standing in front of it to capture the credential specified by backupnum
+	(fingerprint/card/face/photo/etc), rather than pushing a pre-captured template."""
+	return enqueue_command(device, {
+		"cmd": "adduser",
+		"enrollid": int(enrollid),
+		"backupnum": int(backupnum),
+		"admin": int(admin),
+		"name": name,
+		"flag": 10,
+	})
+
+
+# =============== Escape hatch ===============
+
+@frappe.whitelist()
+def send_custom_command(device: str, cmd_json: str):
+	"""Queue an arbitrary command JSON string as-is. For any edge case the specific methods above
+	don't cover -- pass the full JSON payload (e.g. '{"cmd": "setdevinfo", "volume": 8}')."""
+	try:
+		cmd = json.loads(cmd_json)
+	except (TypeError, ValueError):
+		frappe.throw("Invalid JSON")
+	if not isinstance(cmd, dict) or "cmd" not in cmd:
+		frappe.throw("Payload must be a JSON object with a 'cmd' field")
 	return enqueue_command(device, cmd)
