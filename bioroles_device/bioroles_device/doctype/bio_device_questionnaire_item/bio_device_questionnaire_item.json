@@ -1,0 +1,13 @@
+{
+ "doctype": "DocType",
+ "name": "Bio Device Questionnaire Item",
+ "module": "Bioroles Device",
+ "istable": 1,
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "fields": [
+  {"fieldname": "item_no", "fieldtype": "Int", "label": "#", "in_list_view": 1, "columns": 1, "read_only": 1},
+  {"fieldname": "label", "fieldtype": "Data", "label": "Label", "reqd": 1, "in_list_view": 1, "columns": 6, "description": "e.g. In / Out / OnDuty / OffDuty"}
+ ],
+ "permissions": []
+}
