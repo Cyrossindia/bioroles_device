@@ -1,12 +1,23 @@
 {
- "doctype": "DocType",
- "name": "Bio Device Lock Group",
- "module": "Bioroles Device",
- "istable": 1,
- "editable_grid": 1,
- "engine": "InnoDB",
- "fields": [
-  {"fieldname": "group_code", "fieldtype": "Int", "label": "Group Code", "reqd": 1, "in_list_view": 1, "columns": 2, "description": "Digits like 129 = groups 1+2+9 must all present together"}
- ],
- "permissions": []
+    "doctype":  "DocType",
+    "name":  "Bio Device Lock Group",
+    "module":  "Bioroles Device",
+    "istable":  1,
+    "editable_grid":  1,
+    "engine":  "InnoDB",
+    "fields":  [
+                   {
+                       "fieldname":  "group_code",
+                       "fieldtype":  "Int",
+                       "label":  "Group Code",
+                       "reqd":  1,
+                       "in_list_view":  1,
+                       "columns":  2,
+                       "description":  "Digits like 129 = groups 1+2+9 must all present together"
+                   }
+               ],
+    "permissions":  [
+
+                    ],
+    "custom":  1
 }

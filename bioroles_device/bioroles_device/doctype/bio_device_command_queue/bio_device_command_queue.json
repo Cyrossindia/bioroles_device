@@ -1,23 +1,59 @@
 {
- "doctype": "DocType",
- "name": "Bio Device Command Queue",
- "module": "Bioroles Device",
- "custom": 0,
- "autoname": "hash",
- "sort_field": "creation",
- "sort_order": "ASC",
- "track_changes": 0,
- "engine": "InnoDB",
- "fields": [
-  {"fieldname": "device", "fieldtype": "Link", "label": "Device", "options": "Bio Device", "reqd": 1, "in_list_view": 1, "in_standard_filter": 1},
-  {"fieldname": "cmd_json", "fieldtype": "Long Text", "label": "Command JSON", "reqd": 1,
-   "description": "Raw {\"cmd\": ..., ...} payload to send to the device as-is"},
-  {"fieldname": "status", "fieldtype": "Select", "label": "Status", "options": "Pending\nSent\nAcked\nFailed",
-   "default": "Pending", "in_list_view": 1, "in_standard_filter": 1},
-  {"fieldname": "sent_at", "fieldtype": "Datetime", "label": "Sent At"},
-  {"fieldname": "reply_json", "fieldtype": "Long Text", "label": "Reply JSON (if matched)"}
- ],
- "permissions": [
-  {"role": "System Manager", "read": 1, "write": 1, "create": 1, "delete": 1, "report": 1, "export": 1}
- ]
+    "doctype":  "DocType",
+    "name":  "Bio Device Command Queue",
+    "module":  "Bioroles Device",
+    "autoname":  "hash",
+    "sort_field":  "creation",
+    "sort_order":  "ASC",
+    "track_changes":  0,
+    "engine":  "InnoDB",
+    "fields":  [
+                   {
+                       "fieldname":  "device",
+                       "fieldtype":  "Link",
+                       "label":  "Device",
+                       "options":  "Bio Device",
+                       "reqd":  1,
+                       "in_list_view":  1,
+                       "in_standard_filter":  1
+                   },
+                   {
+                       "fieldname":  "cmd_json",
+                       "fieldtype":  "Long Text",
+                       "label":  "Command JSON",
+                       "reqd":  1,
+                       "description":  "Raw {\"cmd\": ..., ...} payload to send to the device as-is"
+                   },
+                   {
+                       "fieldname":  "status",
+                       "fieldtype":  "Select",
+                       "label":  "Status",
+                       "options":  "Pending\nSent\nAcked\nFailed",
+                       "default":  "Pending",
+                       "in_list_view":  1,
+                       "in_standard_filter":  1
+                   },
+                   {
+                       "fieldname":  "sent_at",
+                       "fieldtype":  "Datetime",
+                       "label":  "Sent At"
+                   },
+                   {
+                       "fieldname":  "reply_json",
+                       "fieldtype":  "Long Text",
+                       "label":  "Reply JSON (if matched)"
+                   }
+               ],
+    "permissions":  [
+                        {
+                            "role":  "System Manager",
+                            "read":  1,
+                            "write":  1,
+                            "create":  1,
+                            "delete":  1,
+                            "report":  1,
+                            "export":  1
+                        }
+                    ],
+    "custom":  1
 }

@@ -1,34 +1,119 @@
 {
- "doctype": "DocType",
- "name": "Bio Device Log",
- "module": "Bioroles Device",
- "custom": 0,
- "autoname": "hash",
- "sort_field": "event_time",
- "sort_order": "DESC",
- "track_changes": 0,
- "engine": "InnoDB",
- "fields": [
-  {"fieldname": "device", "fieldtype": "Link", "label": "Device", "options": "Bio Device", "reqd": 1, "in_list_view": 1, "in_standard_filter": 1},
-  {"fieldname": "logindex", "fieldtype": "Int", "label": "Log Index", "in_standard_filter": 1,
-   "description": "Batch index from the device's sendlog message, used for redelivery dedup"},
-  {"fieldname": "column_break_1", "fieldtype": "Column Break"},
-  {"fieldname": "enrollid", "fieldtype": "Int", "label": "Enroll ID", "in_list_view": 1,
-   "description": "0 = door/system event, not a user"},
-  {"fieldname": "bio_device_user", "fieldtype": "Link", "label": "Bio Device User", "options": "Bio Device User"},
-  {"fieldname": "is_door_event", "fieldtype": "Check", "label": "Is Door/System Event", "in_list_view": 1},
-  {"fieldname": "section_event", "fieldtype": "Section Break", "label": "Event"},
-  {"fieldname": "event_time", "fieldtype": "Datetime", "label": "Event Time", "reqd": 1, "in_list_view": 1},
-  {"fieldname": "mode", "fieldtype": "Select", "label": "Mode", "options": "\n0 - Fingerprint\n1 - Card\n2 - Password"},
-  {"fieldname": "inout", "fieldtype": "Select", "label": "In/Out", "options": "\n0 - In\n1 - Out", "in_list_view": 1},
-  {"fieldname": "column_break_2", "fieldtype": "Column Break"},
-  {"fieldname": "event_code", "fieldtype": "Int", "label": "Raw Event Code"},
-  {"fieldname": "verifymode", "fieldtype": "Int", "label": "Verify Mode", "description": "13 = QR"},
-  {"fieldname": "temp", "fieldtype": "Float", "label": "Temperature", "precision": "1"},
-  {"fieldname": "section_media", "fieldtype": "Section Break", "label": "Media"},
-  {"fieldname": "image", "fieldtype": "Attach", "label": "Punch Image (AI face devices)"}
- ],
- "permissions": [
-  {"role": "System Manager", "read": 1, "write": 1, "create": 1, "delete": 1, "report": 1, "export": 1}
- ]
+    "doctype":  "DocType",
+    "name":  "Bio Device Log",
+    "module":  "Bioroles Device",
+    "autoname":  "hash",
+    "sort_field":  "event_time",
+    "sort_order":  "DESC",
+    "track_changes":  0,
+    "engine":  "InnoDB",
+    "fields":  [
+                   {
+                       "fieldname":  "device",
+                       "fieldtype":  "Link",
+                       "label":  "Device",
+                       "options":  "Bio Device",
+                       "reqd":  1,
+                       "in_list_view":  1,
+                       "in_standard_filter":  1
+                   },
+                   {
+                       "fieldname":  "logindex",
+                       "fieldtype":  "Int",
+                       "label":  "Log Index",
+                       "in_standard_filter":  1,
+                       "description":  "Batch index from the device\u0027s sendlog message, used for redelivery dedup"
+                   },
+                   {
+                       "fieldname":  "column_break_1",
+                       "fieldtype":  "Column Break"
+                   },
+                   {
+                       "fieldname":  "enrollid",
+                       "fieldtype":  "Int",
+                       "label":  "Enroll ID",
+                       "in_list_view":  1,
+                       "description":  "0 = door/system event, not a user"
+                   },
+                   {
+                       "fieldname":  "bio_device_user",
+                       "fieldtype":  "Link",
+                       "label":  "Bio Device User",
+                       "options":  "Bio Device User"
+                   },
+                   {
+                       "fieldname":  "is_door_event",
+                       "fieldtype":  "Check",
+                       "label":  "Is Door/System Event",
+                       "in_list_view":  1
+                   },
+                   {
+                       "fieldname":  "section_event",
+                       "fieldtype":  "Section Break",
+                       "label":  "Event"
+                   },
+                   {
+                       "fieldname":  "event_time",
+                       "fieldtype":  "Datetime",
+                       "label":  "Event Time",
+                       "reqd":  1,
+                       "in_list_view":  1
+                   },
+                   {
+                       "fieldname":  "mode",
+                       "fieldtype":  "Select",
+                       "label":  "Mode",
+                       "options":  "\n0 - Fingerprint\n1 - Card\n2 - Password"
+                   },
+                   {
+                       "fieldname":  "inout",
+                       "fieldtype":  "Select",
+                       "label":  "In/Out",
+                       "options":  "\n0 - In\n1 - Out",
+                       "in_list_view":  1
+                   },
+                   {
+                       "fieldname":  "column_break_2",
+                       "fieldtype":  "Column Break"
+                   },
+                   {
+                       "fieldname":  "event_code",
+                       "fieldtype":  "Int",
+                       "label":  "Raw Event Code"
+                   },
+                   {
+                       "fieldname":  "verifymode",
+                       "fieldtype":  "Int",
+                       "label":  "Verify Mode",
+                       "description":  "13 = QR"
+                   },
+                   {
+                       "fieldname":  "temp",
+                       "fieldtype":  "Float",
+                       "label":  "Temperature",
+                       "precision":  "1"
+                   },
+                   {
+                       "fieldname":  "section_media",
+                       "fieldtype":  "Section Break",
+                       "label":  "Media"
+                   },
+                   {
+                       "fieldname":  "image",
+                       "fieldtype":  "Attach",
+                       "label":  "Punch Image (AI face devices)"
+                   }
+               ],
+    "permissions":  [
+                        {
+                            "role":  "System Manager",
+                            "read":  1,
+                            "write":  1,
+                            "create":  1,
+                            "delete":  1,
+                            "report":  1,
+                            "export":  1
+                        }
+                    ],
+    "custom":  1
 }
