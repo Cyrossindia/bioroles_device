@@ -1,18 +1,13 @@
 """
 Whitelisted endpoints for the WEBSOCKET+JSON bridge <-> Frappe integration.
 
-This file has three sections:
-  1. Terminal-initiated handlers  (reg, sendlog, senduser, sendqrcode)  -- called by the bridge
-     when a device speaks first.
-  2. Reply dispatcher (handle_terminal_reply)  -- called by the bridge when a `ret` message
-     arrives that's a reply to a server-initiated `cmd` we sent earlier. Parses each ret type
-     into the appropriate DocType field(s) so the form shows readable data instead of raw JSON.
-  3. Action methods (Sync From Device / Push To Device) -- called from bio_device.js form
-     buttons. Each Sync method queues a `get*` command; each Push method serialises the current
-     form fields into a `set*` command and queues it.
-
-Auth: allow_guest=True on bridge-facing methods (bridge authenticates via API key/secret header,
-not a session). Whitelisted-only on the form-button methods (session-authenticated user).
+Structure:
+  1. Terminal-initiated handlers (reg, sendlog, senduser, sendqrcode) - bridge calls when the
+     device speaks first.
+  2. Reply dispatcher (handle_terminal_reply) - bridge calls when a `ret` message arrives
+     for a command we sent. Parses each ret type and writes into typed Custom Fields on
+     the Bio Device record.
+  3. Sync / Push action methods called from bio_device.js.
 """
 
 import json
@@ -35,8 +30,6 @@ BACKUPNUM_TYPE = {
 MODE_MAP = {0: "0 - Fingerprint", 1: "1 - Card", 2: "2 - Password"}
 INOUT_MAP = {0: "0 - In", 1: "1 - Out"}
 
-# Enum-to-label maps for select fields. Keep the "N - Label" format because we
-# store the full string in the DB (Frappe's Select fields save the whole option text).
 VERIFY_MODE_OPTS = {
 	0: "0 - Card OR Fingerprint OR Password",
 	1: "1 - Card AND Fingerprint",
@@ -57,7 +50,7 @@ WG_OUTPUT_OPTS = {0: "0 - Enroll ID", 1: "1 - 1+Enroll ID", 2: "2 - Device ID + 
 # ---------------------------------------------------------------------------------------------
 
 def _payload(**kwargs) -> dict:
-	"""Merge kwargs with JSON body, tolerating the bridge's {"data": {...}} envelope."""
+	"""Merge kwargs + JSON body, unwrapping bridge's {"data": {...}} envelope."""
 	data = dict(kwargs) if kwargs else {}
 	try:
 		body = frappe.request.get_json(silent=True) or {}
@@ -101,12 +94,24 @@ def _get_or_create_device(sn: str, devinfo: dict = None):
 
 
 def _notify_form(sn: str, event: str = "bio_device_updated"):
-	"""Fire a realtime event so an open Bio Device form auto-refreshes."""
+	"""Fire realtime so an open Bio Device form auto-refreshes."""
 	frappe.publish_realtime(event, {"sn": sn}, user=None, after_commit=True)
 
 
+def _select_int(val, opts_map):
+	"""Convert '2 - Something' back to 2."""
+	if val is None or val == "":
+		return None
+	if isinstance(val, int):
+		return val
+	try:
+		return int(str(val).split(" - ", 1)[0])
+	except Exception:
+		return None
+
+
 # ---------------------------------------------------------------------------------------------
-# 1. Terminal-initiated handlers (unchanged from before)
+# 1. Terminal-initiated handlers
 # ---------------------------------------------------------------------------------------------
 
 @frappe.whitelist(allow_guest=True)
@@ -193,12 +198,11 @@ def verify_qrcode(**kwargs):
 
 
 # ---------------------------------------------------------------------------------------------
-# 2. Reply dispatcher: bridge calls this when the device replies to a server-initiated command.
+# 2. Reply dispatcher
 # ---------------------------------------------------------------------------------------------
 
 @frappe.whitelist(allow_guest=True)
 def handle_terminal_reply(**kwargs):
-	"""Route each `ret` type to its parser, which updates the Bio Device record accordingly."""
 	data = _payload(**kwargs)
 	ret = data.get("ret")
 	sn = data.get("sn")
@@ -223,7 +227,7 @@ def handle_terminal_reply(**kwargs):
 			})
 			break
 
-	# Dispatch to the right parser
+	# Dispatch to parser
 	parser = REPLY_PARSERS.get(ret)
 	if parser:
 		try:
@@ -237,17 +241,16 @@ def handle_terminal_reply(**kwargs):
 
 
 def _parse_getdevinfo(sn: str, data: dict):
-	"""§18 getdevinfo reply -> Bio Device settings fields."""
 	if not data.get("result"):
 		return
 	doc = frappe.get_doc("Bio Device", sn)
-	for field, target in [
+	for src, target in [
 		("deviceid", "device_id"), ("language", "language"), ("volume", "volume"),
 		("screensaver", "screensaver"), ("userfpnum", "user_fp_num"),
 		("loghint", "log_hint"), ("reverifytime", "reverify_time"),
 	]:
-		if field in data:
-			doc.set(target, data[field])
+		if src in data:
+			doc.set(target, data[src])
 	if "sleep" in data:
 		doc.sleep_mode = bool(data["sleep"])
 	if "verifymode" in data:
@@ -256,23 +259,19 @@ def _parse_getdevinfo(sn: str, data: dict):
 
 
 def _parse_gettime(sn: str, data: dict):
-	"""§gettime reply -> device_time field."""
 	t = data.get("time") or data.get("cloudtime")
 	if t:
 		frappe.db.set_value("Bio Device", sn, "device_time", t)
 
 
 def _parse_getdevlock(sn: str, data: dict):
-	"""§21 getdevlock reply -> access-control fields + schedule child tables."""
 	if not data.get("result"):
 		return
 	doc = frappe.get_doc("Bio Device", sn)
-
-	direct = {
-		"opendelay": "open_delay", "alarmdelay": "alarm_delay",
-		"mutiopen": "muti_open", "tryalarm": "try_alarm",
-	}
-	for src, target in direct.items():
+	for src, target in [
+		("opendelay", "open_delay"), ("alarmdelay", "alarm_delay"),
+		("mutiopen", "muti_open"), ("tryalarm", "try_alarm"),
+	]:
 		if src in data:
 			doc.set(target, data[src])
 	if "interlock" in data:
@@ -281,7 +280,6 @@ def _parse_getdevlock(sn: str, data: dict):
 		doc.tamper_alarm = bool(data["tamper"])
 	if "cardoutput" in data:
 		doc.card_output = bool(data["cardoutput"])
-	# Select fields
 	if "doorsensor" in data:
 		doc.door_sensor = DOOR_SENSOR_OPTS.get(int(data["doorsensor"]), doc.door_sensor)
 	if "threat" in data:
@@ -296,89 +294,18 @@ def _parse_getdevlock(sn: str, data: dict):
 	if "wgoutput" in data:
 		doc.wg_output = WG_OUTPUT_OPTS.get(int(data["wgoutput"]), doc.wg_output)
 
-	# Child tables
-	doc.set("day_zones", [])
-	for i, dz in enumerate(data.get("dayzone", []) or [], start=1):
-		row = doc.append("day_zones", {"zone_no": i})
-		for j, section in enumerate((dz.get("day") or [])[:5], start=1):
-			row.set(f"section{j}", section.get("section") if isinstance(section, dict) else section)
-
-	doc.set("week_zones", [])
-	days = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
-	for i, wz in enumerate(data.get("weekzone", []) or [], start=1):
-		row = doc.append("week_zones", {"zone_no": i})
-		week_days = wz.get("week") or []
-		for j, dname in enumerate(days):
-			if j < len(week_days):
-				d = week_days[j]
-				row.set(dname, d.get("day") if isinstance(d, dict) else d)
-
-	doc.set("lock_groups", [])
-	for lg in data.get("lockgroup", []) or []:
-		doc.append("lock_groups", {"group_code": lg.get("group") if isinstance(lg, dict) else lg})
-
-	doc.save(ignore_permissions=True)
-
-
-def _parse_getholiday(sn: str, data: dict):
-	"""§31 getholiday reply -> holidays child table."""
-	if not data.get("result"):
-		return
-	doc = frappe.get_doc("Bio Device", sn)
-	doc.set("holidays", [])
-	for h in data.get("holidays", []) or []:
-		doc.append("holidays", {
-			"holiday_name": h.get("name"),
-			"startday": h.get("startday"),
-			"endday": h.get("endday"),
-			"shift": h.get("shift"),
-			"dayzone": h.get("dayzone"),
-		})
-	doc.save(ignore_permissions=True)
-
-
-def _parse_getquestionnaire(sn: str, data: dict):
-	"""§29 getquestionnaire reply -> questionnaire fields."""
-	if not data.get("result"):
-		return
-	doc = frappe.get_doc("Bio Device", sn)
-	doc.q_title = data.get("title") or doc.q_title
-	doc.q_voice = data.get("voice") or doc.q_voice
-	doc.q_errmsg = data.get("errmsg") or doc.q_errmsg
-	if "radio" in data:
-		doc.q_radio = bool(data["radio"])
-	if "optionflag" in data:
-		doc.q_optionflag = data["optionflag"]
-	if "usequestion" in data:
-		doc.q_use = bool(data["usequestion"])
-	if "useschedule" in data:
-		doc.q_use_schedule = bool(data["useschedule"])
-	if "card" in data:
-		doc.q_card = bool(data["card"])
-
-	doc.set("q_items", [])
-	for i, item in enumerate(data.get("items", []) or [], start=1):
-		doc.append("q_items", {"item_no": i, "label": item})
-
-	doc.set("q_schedules", [])
-	for i, sched in enumerate(data.get("schedules", []) or [], start=1):
-		# Format "HH:MM-HH:MM*item_index"
-		start, end, item_idx = "", "", 0
-		try:
-			times, item_idx = sched.rsplit("*", 1)
-			start, end = times.split("-")
-			item_idx = int(item_idx)
-		except Exception:
-			pass
-		doc.append("q_schedules", {
-			"window_no": i, "start_time": start, "end_time": end, "item_index": item_idx,
-		})
+	# Raw JSON blobs for schedules (deferred to a future commit to render as grids)
+	if "dayzone" in data:
+		doc.dayzone_json = json.dumps(data["dayzone"], indent=2)
+	if "weekzone" in data:
+		doc.weekzone_json = json.dumps(data["weekzone"], indent=2)
+	if "lockgroup" in data:
+		doc.lockgroup_json = json.dumps(data["lockgroup"], indent=2)
 
 	doc.save(ignore_permissions=True)
 
 
 def _parse_getuserprofile(sn: str, data: dict):
-	"""§34 getuserprofile reply. If enrollid=0, it's the public message on Bio Device."""
 	if not data.get("result"):
 		return
 	enrollid = data.get("enrollid")
@@ -387,22 +314,16 @@ def _parse_getuserprofile(sn: str, data: dict):
 		frappe.db.set_value("Bio Device", sn, "public_message", record)
 
 
-def _parse_getdevlock_ack(sn: str, data: dict):
-	pass  # set* commands just ack
-
-
 REPLY_PARSERS = {
 	"getdevinfo": _parse_getdevinfo,
 	"gettime": _parse_gettime,
 	"getdevlock": _parse_getdevlock,
-	"getholiday": _parse_getholiday,
-	"getquestionnaire": _parse_getquestionnaire,
 	"getuserprofile": _parse_getuserprofile,
 }
 
 
 # ---------------------------------------------------------------------------------------------
-# Outbound queue polling (unchanged)
+# Outbound queue polling
 # ---------------------------------------------------------------------------------------------
 
 @frappe.whitelist(allow_guest=True)
@@ -433,7 +354,7 @@ def pending_commands(sn=None, **kwargs):
 
 
 # ---------------------------------------------------------------------------------------------
-# 3. Sync From Device (queue a get*)
+# 3. Sync From Device
 # ---------------------------------------------------------------------------------------------
 
 @frappe.whitelist()
@@ -447,16 +368,6 @@ def sync_devlock(device: str):
 
 
 @frappe.whitelist()
-def sync_holidays(device: str):
-	return enqueue_command(device, {"cmd": "getholiday", "stn": True})
-
-
-@frappe.whitelist()
-def sync_questionnaire(device: str):
-	return enqueue_command(device, {"cmd": "getquestionnaire", "stn": True})
-
-
-@frappe.whitelist()
 def sync_public_message(device: str):
 	return enqueue_command(device, {"cmd": "getuserprofile", "enrollid": 0})
 
@@ -467,24 +378,11 @@ def sync_device_time(device: str):
 
 
 # ---------------------------------------------------------------------------------------------
-# Push To Device (serialize form -> set*)
+# Push To Device
 # ---------------------------------------------------------------------------------------------
-
-def _select_int(val, opts_map):
-	"""Turn '2 - Something' back into 2."""
-	if val is None or val == "":
-		return None
-	if isinstance(val, int):
-		return val
-	try:
-		return int(str(val).split(" - ", 1)[0])
-	except Exception:
-		return None
-
 
 @frappe.whitelist()
 def push_devinfo(device: str):
-	"""§17 setdevinfo -- serialise settings tab into the payload."""
 	doc = frappe.get_doc("Bio Device", device)
 	cmd = {"cmd": "setdevinfo"}
 	for target, field in [
@@ -495,8 +393,8 @@ def push_devinfo(device: str):
 		v = doc.get(field)
 		if v is not None:
 			cmd[target] = v
-	cmd["sleep"] = 1 if doc.sleep_mode else 0
-	vm = _select_int(doc.verify_mode, VERIFY_MODE_OPTS)
+	cmd["sleep"] = 1 if doc.get("sleep_mode") else 0
+	vm = _select_int(doc.get("verify_mode"), VERIFY_MODE_OPTS)
 	if vm is not None:
 		cmd["verifymode"] = vm
 	return enqueue_command(device, cmd)
@@ -504,7 +402,6 @@ def push_devinfo(device: str):
 
 @frappe.whitelist()
 def push_devlock(device: str):
-	"""§20 setdevlock -- serialise access-control tab into the payload."""
 	doc = frappe.get_doc("Bio Device", device)
 	cmd = {"cmd": "setdevlock"}
 	for target, field in [
@@ -514,9 +411,9 @@ def push_devlock(device: str):
 		v = doc.get(field)
 		if v is not None:
 			cmd[target] = v
-	cmd["interlock"] = 1 if doc.interlock else 0
-	cmd["tamper"] = 1 if doc.tamper_alarm else 0
-	cmd["cardoutput"] = 1 if doc.card_output else 0
+	cmd["interlock"] = 1 if doc.get("interlock") else 0
+	cmd["tamper"] = 1 if doc.get("tamper_alarm") else 0
+	cmd["cardoutput"] = 1 if doc.get("card_output") else 0
 	for target, field, opts in [
 		("doorsensor", "door_sensor", DOOR_SENSOR_OPTS),
 		("threat", "threat_alarm", THREAT_OPTS),
@@ -529,92 +426,35 @@ def push_devlock(device: str):
 		if v is not None:
 			cmd[target] = v
 
-	# Schedules
-	dayzones = []
-	for dz in doc.day_zones:
-		sections = []
-		for j in range(1, 6):
-			s = dz.get(f"section{j}")
-			if s:
-				sections.append({"section": s})
-		dayzones.append({"day": sections})
-	if dayzones:
-		cmd["dayzone"] = dayzones
+	# Include raw JSON blobs if present
+	for src_field, target in [("dayzone_json", "dayzone"), ("weekzone_json", "weekzone"), ("lockgroup_json", "lockgroup")]:
+		raw = doc.get(src_field)
+		if raw:
+			try:
+				cmd[target] = json.loads(raw)
+			except (TypeError, ValueError):
+				pass
 
-	weekzones = []
-	days = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
-	for wz in doc.week_zones:
-		weekzones.append({"week": [{"day": wz.get(d) or 0} for d in days]})
-	if weekzones:
-		cmd["weekzone"] = weekzones
-
-	lockgroups = [{"group": lg.group_code} for lg in doc.lock_groups if lg.group_code]
-	if lockgroups:
-		cmd["lockgroup"] = lockgroups
-
-	return enqueue_command(device, cmd)
-
-
-@frappe.whitelist()
-def push_holidays(device: str):
-	"""§32 setholiday -- serialise holidays child table."""
-	doc = frappe.get_doc("Bio Device", device)
-	holidays = [{
-		"name": h.holiday_name,
-		"startday": h.startday,
-		"endday": h.endday,
-		"shift": h.shift or 0,
-		"dayzone": h.dayzone or 0,
-	} for h in doc.holidays]
-	return enqueue_command(device, {"cmd": "setholiday", "holidays": holidays})
-
-
-@frappe.whitelist()
-def push_questionnaire(device: str):
-	"""§30 setquestionnaire -- serialise punch-prompt tab."""
-	doc = frappe.get_doc("Bio Device", device)
-	cmd = {
-		"cmd": "setquestionnaire",
-		"title": doc.q_title or "",
-		"voice": doc.q_voice or "",
-		"errmsg": doc.q_errmsg or "",
-		"radio": bool(doc.q_radio),
-		"optionflag": doc.q_optionflag or 0,
-		"usequestion": bool(doc.q_use),
-		"useschedule": bool(doc.q_use_schedule),
-		"card": 1 if doc.q_card else 0,
-		"items": [i.label for i in doc.q_items if i.label],
-	}
-	schedules = []
-	for s in doc.q_schedules:
-		if s.start_time and s.end_time:
-			schedules.append(f"{s.start_time}-{s.end_time}*{s.item_index or 0}")
-	# Protocol expects exactly 8 slots
-	while len(schedules) < 8:
-		schedules.append("00:00-00:00*0")
-	cmd["schedules"] = schedules[:8]
 	return enqueue_command(device, cmd)
 
 
 @frappe.whitelist()
 def push_public_message(device: str):
-	"""§33 setuserprofile with enrollid=0 = device public message."""
 	doc = frappe.get_doc("Bio Device", device)
 	return enqueue_command(device, {
 		"cmd": "setuserprofile",
 		"enrollid": 0,
-		"profile": doc.public_message or "",
+		"profile": doc.get("public_message") or "",
 	})
 
 
 @frappe.whitelist()
 def push_device_time(device: str):
-	"""§16 settime -- push server's current time."""
 	return enqueue_command(device, {"cmd": "settime", "cloudtime": frappe.utils.now()})
 
 
 # ---------------------------------------------------------------------------------------------
-# One-off action commands still needed as buttons
+# One-off action commands
 # ---------------------------------------------------------------------------------------------
 
 @frappe.whitelist()
