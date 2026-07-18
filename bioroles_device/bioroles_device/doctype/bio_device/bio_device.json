@@ -1,126 +1,532 @@
 {
- "doctype": "DocType",
- "name": "Bio Device",
- "module": "Bioroles Device",
- "custom": 0,
- "autoname": "field:sn",
- "naming_rule": "By fieldname",
- "sort_field": "modified",
- "sort_order": "DESC",
- "track_changes": 1,
- "engine": "InnoDB",
- "fields": [
-  {"fieldname": "tab_identity", "fieldtype": "Tab Break", "label": "Identity"},
-
-  {"fieldname": "sn", "fieldtype": "Data", "label": "Serial Number", "reqd": 1, "unique": 1, "in_list_view": 1, "read_only": 1},
-  {"fieldname": "cpusn", "fieldtype": "Data", "label": "CPU Serial", "read_only": 1},
-  {"fieldname": "model_name", "fieldtype": "Data", "label": "Model", "in_list_view": 1, "read_only": 1},
-  {"fieldname": "col_id_1", "fieldtype": "Column Break"},
-  {"fieldname": "firmware", "fieldtype": "Data", "label": "Firmware", "read_only": 1},
-  {"fieldname": "mac", "fieldtype": "Data", "label": "MAC Address", "read_only": 1},
-  {"fieldname": "fpalgo", "fieldtype": "Data", "label": "Fingerprint Algorithm", "read_only": 1},
-
-  {"fieldname": "sec_capacity", "fieldtype": "Section Break", "label": "Capacity"},
-  {"fieldname": "usersize", "fieldtype": "Int", "label": "User Capacity", "read_only": 1},
-  {"fieldname": "fpsize", "fieldtype": "Int", "label": "Fingerprint Capacity", "read_only": 1},
-  {"fieldname": "cardsize", "fieldtype": "Int", "label": "Card Capacity", "read_only": 1},
-  {"fieldname": "col_cap_1", "fieldtype": "Column Break"},
-  {"fieldname": "pwdsize", "fieldtype": "Int", "label": "Password Capacity", "read_only": 1},
-  {"fieldname": "logsize", "fieldtype": "Int", "label": "Log Capacity", "read_only": 1},
-
-  {"fieldname": "sec_usage", "fieldtype": "Section Break", "label": "Usage (from last reg)"},
-  {"fieldname": "useduser", "fieldtype": "Int", "label": "Used Users", "read_only": 1},
-  {"fieldname": "usedfp", "fieldtype": "Int", "label": "Used Fingerprints", "read_only": 1},
-  {"fieldname": "usedcard", "fieldtype": "Int", "label": "Used Cards", "read_only": 1},
-  {"fieldname": "col_use_1", "fieldtype": "Column Break"},
-  {"fieldname": "usedpwd", "fieldtype": "Int", "label": "Used Passwords", "read_only": 1},
-  {"fieldname": "usedlog", "fieldtype": "Int", "label": "Used Logs", "read_only": 1},
-  {"fieldname": "usednewlog", "fieldtype": "Int", "label": "Unsynced Logs", "read_only": 1},
-
-  {"fieldname": "sec_status", "fieldtype": "Section Break", "label": "Status"},
-  {"fieldname": "status", "fieldtype": "Select", "label": "Status", "options": "Online\nOffline", "default": "Offline", "in_list_view": 1, "read_only": 1},
-  {"fieldname": "last_seen", "fieldtype": "Datetime", "label": "Last Seen", "read_only": 1},
-  {"fieldname": "col_st_1", "fieldtype": "Column Break"},
-  {"fieldname": "device_time", "fieldtype": "Datetime", "label": "Device Clock (last known)", "read_only": 1, "description": "Last value returned by Get Device Time."},
-  {"fieldname": "bridge_host", "fieldtype": "Data", "label": "Owning Bridge Host", "read_only": 1},
-  {"fieldname": "no_send_user", "fieldtype": "Check", "label": "Suppress device auto-push of new users", "default": 1, "description": "If checked, we tell the device (in reg reply) to NOT auto-send senduser messages."},
-
-  {"fieldname": "tab_settings", "fieldtype": "Tab Break", "label": "Device Settings"},
-  {"fieldname": "settings_intro", "fieldtype": "HTML", "options": "<div class='text-muted small'>Edit fields, click <b>Push Device Settings</b> to send them. Click <b>Sync From Device</b> to overwrite these with what the device currently has.</div>"},
-
-  {"fieldname": "sec_devinfo", "fieldtype": "Section Break", "label": "Common"},
-  {"fieldname": "device_id", "fieldtype": "Int", "label": "Device ID"},
-  {"fieldname": "language", "fieldtype": "Int", "label": "Language Code", "description": "Model-specific integer code."},
-  {"fieldname": "volume", "fieldtype": "Int", "label": "Volume (0-10)", "default": 6},
-  {"fieldname": "col_dv_1", "fieldtype": "Column Break"},
-  {"fieldname": "screensaver", "fieldtype": "Int", "label": "Screensaver Timeout (seconds, 0 = off)"},
-  {"fieldname": "sleep_mode", "fieldtype": "Check", "label": "Sleep (fingerprint sensor stays on)"},
-  {"fieldname": "user_fp_num", "fieldtype": "Int", "label": "Fingerprints per User (1-10)", "default": 3},
-
-  {"fieldname": "sec_verify", "fieldtype": "Section Break", "label": "Verification"},
-  {"fieldname": "verify_mode", "fieldtype": "Select", "label": "Verify Mode",
-   "options": "0 - Card OR Fingerprint OR Password\n1 - Card AND Fingerprint\n2 - Password AND Fingerprint\n3 - Card AND Fingerprint AND Password\n4 - Card AND Password",
-   "default": "0 - Card OR Fingerprint OR Password"},
-  {"fieldname": "col_dv_2", "fieldtype": "Column Break"},
-  {"fieldname": "reverify_time", "fieldtype": "Int", "label": "Re-verify Delay (minutes, 0-255)"},
-  {"fieldname": "log_hint", "fieldtype": "Int", "label": "Log-full Warning Threshold"},
-
-  {"fieldname": "tab_access", "fieldtype": "Tab Break", "label": "Access Control"},
-  {"fieldname": "access_intro", "fieldtype": "HTML", "options": "<div class='text-muted small'>Only meaningful for access-controller devices. Click <b>Push Access Config</b> to send. Configure schedules once here, link users to weekzones via <b>Bio Device User</b>.</div>"},
-
-  {"fieldname": "sec_door", "fieldtype": "Section Break", "label": "Door Behavior"},
-  {"fieldname": "open_delay", "fieldtype": "Int", "label": "Open Delay (seconds)"},
-  {"fieldname": "door_sensor", "fieldtype": "Select", "label": "Door Sensor Type", "options": "0 - Disabled\n1 - Normally Closed\n2 - Normally Open", "default": "0 - Disabled"},
-  {"fieldname": "alarm_delay", "fieldtype": "Int", "label": "Door-Open Alarm Delay (minutes)"},
-  {"fieldname": "col_dr_1", "fieldtype": "Column Break"},
-  {"fieldname": "threat_alarm", "fieldtype": "Select", "label": "Duress Behavior", "options": "0 - Disabled\n1 - Open Door + Alarm\n2 - Alarm Only\n3 - Open Door Only", "default": "0 - Disabled"},
-  {"fieldname": "input_alarm", "fieldtype": "Select", "label": "Input Alarm Output", "options": "0 - Disabled\n1 - Alarm 1\n2 - Alarm 2", "default": "0 - Disabled"},
-  {"fieldname": "tamper_alarm", "fieldtype": "Check", "label": "Tamper Alarm"},
-
-  {"fieldname": "sec_security", "fieldtype": "Section Break", "label": "Security"},
-  {"fieldname": "antpass", "fieldtype": "Select", "label": "Anti-Passback", "options": "0 - Disabled\n1 - Host Inside\n2 - Host Outside", "default": "0 - Disabled"},
-  {"fieldname": "interlock", "fieldtype": "Check", "label": "Interlock"},
-  {"fieldname": "muti_open", "fieldtype": "Int", "label": "Multi-Person Unlock (1-4, 0 = off)"},
-  {"fieldname": "col_sec_1", "fieldtype": "Column Break"},
-  {"fieldname": "try_alarm", "fieldtype": "Int", "label": "Wrong-Attempt Alarm Threshold (1-10)"},
-
-  {"fieldname": "sec_wiegand", "fieldtype": "Section Break", "label": "Wiegand"},
-  {"fieldname": "wg_format", "fieldtype": "Select", "label": "Wiegand Format", "options": "0 - 26-bit\n1 - 34-bit", "default": "0 - 26-bit"},
-  {"fieldname": "wg_output", "fieldtype": "Select", "label": "Wiegand Output", "options": "0 - Enroll ID\n1 - 1+Enroll ID\n2 - Device ID + Enroll ID", "default": "0 - Enroll ID"},
-  {"fieldname": "col_wg_1", "fieldtype": "Column Break"},
-  {"fieldname": "card_output", "fieldtype": "Check", "label": "Card Passthrough on FP Verify"},
-
-  {"fieldname": "sec_schedules", "fieldtype": "Section Break", "label": "Schedules", "collapsible": 1},
-  {"fieldname": "day_zones", "fieldtype": "Table", "label": "Day Zones (up to 8)", "options": "Bio Device Day Zone"},
-  {"fieldname": "week_zones", "fieldtype": "Table", "label": "Week Zones (up to 8)", "options": "Bio Device Week Zone"},
-  {"fieldname": "lock_groups", "fieldtype": "Table", "label": "Multi-Person Unlock Groups", "options": "Bio Device Lock Group"},
-
-  {"fieldname": "tab_holidays", "fieldtype": "Tab Break", "label": "Holidays"},
-  {"fieldname": "holidays_intro", "fieldtype": "HTML", "options": "<div class='text-muted small'>Up to 30 holiday entries. Dates are MM-DD and recur yearly. Click <b>Push Holidays</b>.</div>"},
-  {"fieldname": "holidays", "fieldtype": "Table", "label": "Holidays", "options": "Bio Device Holiday"},
-
-  {"fieldname": "tab_questionnaire", "fieldtype": "Tab Break", "label": "Punch Prompt"},
-  {"fieldname": "q_intro", "fieldtype": "HTML", "options": "<div class='text-muted small'>Configure the on-device event picker (in/out/on-duty/off-duty style prompt).</div>"},
-  {"fieldname": "q_use", "fieldtype": "Check", "label": "Enable Punch Prompt"},
-  {"fieldname": "q_use_schedule", "fieldtype": "Check", "label": "Restrict Options by Time"},
-  {"fieldname": "q_card", "fieldtype": "Check", "label": "Only Show After Card Swipe"},
-  {"fieldname": "col_q_1", "fieldtype": "Column Break"},
-  {"fieldname": "q_title", "fieldtype": "Data", "label": "Prompt Title", "default": "Select event"},
-  {"fieldname": "q_voice", "fieldtype": "Data", "label": "Voice Prompt Text"},
-  {"fieldname": "q_errmsg", "fieldtype": "Data", "label": "Error / Fallback Message"},
-  {"fieldname": "sec_q_type", "fieldtype": "Section Break"},
-  {"fieldname": "q_radio", "fieldtype": "Check", "label": "Single Choice (else multiple choice)", "default": 1},
-  {"fieldname": "q_optionflag", "fieldtype": "Int", "label": "Mandatory Option Flag"},
-  {"fieldname": "sec_q_items", "fieldtype": "Section Break", "label": "Items"},
-  {"fieldname": "q_items", "fieldtype": "Table", "label": "Options", "options": "Bio Device Questionnaire Item"},
-  {"fieldname": "sec_q_sched", "fieldtype": "Section Break", "label": "Schedule Windows", "collapsible": 1},
-  {"fieldname": "q_schedules", "fieldtype": "Table", "label": "Windows (up to 8)", "options": "Bio Device Questionnaire Schedule"},
-
-  {"fieldname": "tab_message", "fieldtype": "Tab Break", "label": "Public Message"},
-  {"fieldname": "message_intro", "fieldtype": "HTML", "options": "<div class='text-muted small'>Text shown on the device idle screen (up to 200 bytes). Corresponds to userprofile with enrollid = 0.</div>"},
-  {"fieldname": "public_message", "fieldtype": "Small Text", "label": "Public Greeting / Message"}
- ],
- "permissions": [
-  {"role": "System Manager", "read": 1, "write": 1, "create": 1, "delete": 1, "report": 1, "export": 1}
- ]
+    "doctype":  "DocType",
+    "name":  "Bio Device",
+    "module":  "Bioroles Device",
+    "custom":  1,
+    "autoname":  "field:sn",
+    "naming_rule":  "By fieldname",
+    "sort_field":  "modified",
+    "sort_order":  "DESC",
+    "track_changes":  1,
+    "engine":  "InnoDB",
+    "fields":  [
+                   {
+                       "fieldname":  "tab_identity",
+                       "fieldtype":  "Tab Break",
+                       "label":  "Identity"
+                   },
+                   {
+                       "fieldname":  "sn",
+                       "fieldtype":  "Data",
+                       "label":  "Serial Number",
+                       "reqd":  1,
+                       "unique":  1,
+                       "in_list_view":  1,
+                       "read_only":  1
+                   },
+                   {
+                       "fieldname":  "cpusn",
+                       "fieldtype":  "Data",
+                       "label":  "CPU Serial",
+                       "read_only":  1
+                   },
+                   {
+                       "fieldname":  "model_name",
+                       "fieldtype":  "Data",
+                       "label":  "Model",
+                       "in_list_view":  1,
+                       "read_only":  1
+                   },
+                   {
+                       "fieldname":  "col_id_1",
+                       "fieldtype":  "Column Break"
+                   },
+                   {
+                       "fieldname":  "firmware",
+                       "fieldtype":  "Data",
+                       "label":  "Firmware",
+                       "read_only":  1
+                   },
+                   {
+                       "fieldname":  "mac",
+                       "fieldtype":  "Data",
+                       "label":  "MAC Address",
+                       "read_only":  1
+                   },
+                   {
+                       "fieldname":  "fpalgo",
+                       "fieldtype":  "Data",
+                       "label":  "Fingerprint Algorithm",
+                       "read_only":  1
+                   },
+                   {
+                       "fieldname":  "sec_capacity",
+                       "fieldtype":  "Section Break",
+                       "label":  "Capacity"
+                   },
+                   {
+                       "fieldname":  "usersize",
+                       "fieldtype":  "Int",
+                       "label":  "User Capacity",
+                       "read_only":  1
+                   },
+                   {
+                       "fieldname":  "fpsize",
+                       "fieldtype":  "Int",
+                       "label":  "Fingerprint Capacity",
+                       "read_only":  1
+                   },
+                   {
+                       "fieldname":  "cardsize",
+                       "fieldtype":  "Int",
+                       "label":  "Card Capacity",
+                       "read_only":  1
+                   },
+                   {
+                       "fieldname":  "col_cap_1",
+                       "fieldtype":  "Column Break"
+                   },
+                   {
+                       "fieldname":  "pwdsize",
+                       "fieldtype":  "Int",
+                       "label":  "Password Capacity",
+                       "read_only":  1
+                   },
+                   {
+                       "fieldname":  "logsize",
+                       "fieldtype":  "Int",
+                       "label":  "Log Capacity",
+                       "read_only":  1
+                   },
+                   {
+                       "fieldname":  "sec_usage",
+                       "fieldtype":  "Section Break",
+                       "label":  "Usage (from last reg)"
+                   },
+                   {
+                       "fieldname":  "useduser",
+                       "fieldtype":  "Int",
+                       "label":  "Used Users",
+                       "read_only":  1
+                   },
+                   {
+                       "fieldname":  "usedfp",
+                       "fieldtype":  "Int",
+                       "label":  "Used Fingerprints",
+                       "read_only":  1
+                   },
+                   {
+                       "fieldname":  "usedcard",
+                       "fieldtype":  "Int",
+                       "label":  "Used Cards",
+                       "read_only":  1
+                   },
+                   {
+                       "fieldname":  "col_use_1",
+                       "fieldtype":  "Column Break"
+                   },
+                   {
+                       "fieldname":  "usedpwd",
+                       "fieldtype":  "Int",
+                       "label":  "Used Passwords",
+                       "read_only":  1
+                   },
+                   {
+                       "fieldname":  "usedlog",
+                       "fieldtype":  "Int",
+                       "label":  "Used Logs",
+                       "read_only":  1
+                   },
+                   {
+                       "fieldname":  "usednewlog",
+                       "fieldtype":  "Int",
+                       "label":  "Unsynced Logs",
+                       "read_only":  1
+                   },
+                   {
+                       "fieldname":  "sec_status",
+                       "fieldtype":  "Section Break",
+                       "label":  "Status"
+                   },
+                   {
+                       "fieldname":  "status",
+                       "fieldtype":  "Select",
+                       "label":  "Status",
+                       "options":  "Online\nOffline",
+                       "default":  "Offline",
+                       "in_list_view":  1,
+                       "read_only":  1
+                   },
+                   {
+                       "fieldname":  "last_seen",
+                       "fieldtype":  "Datetime",
+                       "label":  "Last Seen",
+                       "read_only":  1
+                   },
+                   {
+                       "fieldname":  "col_st_1",
+                       "fieldtype":  "Column Break"
+                   },
+                   {
+                       "fieldname":  "device_time",
+                       "fieldtype":  "Datetime",
+                       "label":  "Device Clock (last known)",
+                       "read_only":  1,
+                       "description":  "Last value returned by Get Device Time."
+                   },
+                   {
+                       "fieldname":  "bridge_host",
+                       "fieldtype":  "Data",
+                       "label":  "Owning Bridge Host",
+                       "read_only":  1
+                   },
+                   {
+                       "fieldname":  "no_send_user",
+                       "fieldtype":  "Check",
+                       "label":  "Suppress device auto-push of new users",
+                       "default":  1,
+                       "description":  "If checked, we tell the device (in reg reply) to NOT auto-send senduser messages."
+                   },
+                   {
+                       "fieldname":  "tab_settings",
+                       "fieldtype":  "Tab Break",
+                       "label":  "Device Settings"
+                   },
+                   {
+                       "fieldname":  "settings_intro",
+                       "fieldtype":  "HTML",
+                       "options":  "\u003cdiv class=\u0027text-muted small\u0027\u003eEdit fields, click \u003cb\u003ePush Device Settings\u003c/b\u003e to send them. Click \u003cb\u003eSync From Device\u003c/b\u003e to overwrite these with what the device currently has.\u003c/div\u003e"
+                   },
+                   {
+                       "fieldname":  "sec_devinfo",
+                       "fieldtype":  "Section Break",
+                       "label":  "Common"
+                   },
+                   {
+                       "fieldname":  "device_id",
+                       "fieldtype":  "Int",
+                       "label":  "Device ID"
+                   },
+                   {
+                       "fieldname":  "language",
+                       "fieldtype":  "Int",
+                       "label":  "Language Code",
+                       "description":  "Model-specific integer code."
+                   },
+                   {
+                       "fieldname":  "volume",
+                       "fieldtype":  "Int",
+                       "label":  "Volume (0-10)",
+                       "default":  6
+                   },
+                   {
+                       "fieldname":  "col_dv_1",
+                       "fieldtype":  "Column Break"
+                   },
+                   {
+                       "fieldname":  "screensaver",
+                       "fieldtype":  "Int",
+                       "label":  "Screensaver Timeout (seconds, 0 = off)"
+                   },
+                   {
+                       "fieldname":  "sleep_mode",
+                       "fieldtype":  "Check",
+                       "label":  "Sleep (fingerprint sensor stays on)"
+                   },
+                   {
+                       "fieldname":  "user_fp_num",
+                       "fieldtype":  "Int",
+                       "label":  "Fingerprints per User (1-10)",
+                       "default":  3
+                   },
+                   {
+                       "fieldname":  "sec_verify",
+                       "fieldtype":  "Section Break",
+                       "label":  "Verification"
+                   },
+                   {
+                       "fieldname":  "verify_mode",
+                       "fieldtype":  "Select",
+                       "label":  "Verify Mode",
+                       "options":  "0 - Card OR Fingerprint OR Password\n1 - Card AND Fingerprint\n2 - Password AND Fingerprint\n3 - Card AND Fingerprint AND Password\n4 - Card AND Password",
+                       "default":  "0 - Card OR Fingerprint OR Password"
+                   },
+                   {
+                       "fieldname":  "col_dv_2",
+                       "fieldtype":  "Column Break"
+                   },
+                   {
+                       "fieldname":  "reverify_time",
+                       "fieldtype":  "Int",
+                       "label":  "Re-verify Delay (minutes, 0-255)"
+                   },
+                   {
+                       "fieldname":  "log_hint",
+                       "fieldtype":  "Int",
+                       "label":  "Log-full Warning Threshold"
+                   },
+                   {
+                       "fieldname":  "tab_access",
+                       "fieldtype":  "Tab Break",
+                       "label":  "Access Control"
+                   },
+                   {
+                       "fieldname":  "access_intro",
+                       "fieldtype":  "HTML",
+                       "options":  "\u003cdiv class=\u0027text-muted small\u0027\u003eOnly meaningful for access-controller devices. Click \u003cb\u003ePush Access Config\u003c/b\u003e to send. Configure schedules once here, link users to weekzones via \u003cb\u003eBio Device User\u003c/b\u003e.\u003c/div\u003e"
+                   },
+                   {
+                       "fieldname":  "sec_door",
+                       "fieldtype":  "Section Break",
+                       "label":  "Door Behavior"
+                   },
+                   {
+                       "fieldname":  "open_delay",
+                       "fieldtype":  "Int",
+                       "label":  "Open Delay (seconds)"
+                   },
+                   {
+                       "fieldname":  "door_sensor",
+                       "fieldtype":  "Select",
+                       "label":  "Door Sensor Type",
+                       "options":  "0 - Disabled\n1 - Normally Closed\n2 - Normally Open",
+                       "default":  "0 - Disabled"
+                   },
+                   {
+                       "fieldname":  "alarm_delay",
+                       "fieldtype":  "Int",
+                       "label":  "Door-Open Alarm Delay (minutes)"
+                   },
+                   {
+                       "fieldname":  "col_dr_1",
+                       "fieldtype":  "Column Break"
+                   },
+                   {
+                       "fieldname":  "threat_alarm",
+                       "fieldtype":  "Select",
+                       "label":  "Duress Behavior",
+                       "options":  "0 - Disabled\n1 - Open Door + Alarm\n2 - Alarm Only\n3 - Open Door Only",
+                       "default":  "0 - Disabled"
+                   },
+                   {
+                       "fieldname":  "input_alarm",
+                       "fieldtype":  "Select",
+                       "label":  "Input Alarm Output",
+                       "options":  "0 - Disabled\n1 - Alarm 1\n2 - Alarm 2",
+                       "default":  "0 - Disabled"
+                   },
+                   {
+                       "fieldname":  "tamper_alarm",
+                       "fieldtype":  "Check",
+                       "label":  "Tamper Alarm"
+                   },
+                   {
+                       "fieldname":  "sec_security",
+                       "fieldtype":  "Section Break",
+                       "label":  "Security"
+                   },
+                   {
+                       "fieldname":  "antpass",
+                       "fieldtype":  "Select",
+                       "label":  "Anti-Passback",
+                       "options":  "0 - Disabled\n1 - Host Inside\n2 - Host Outside",
+                       "default":  "0 - Disabled"
+                   },
+                   {
+                       "fieldname":  "interlock",
+                       "fieldtype":  "Check",
+                       "label":  "Interlock"
+                   },
+                   {
+                       "fieldname":  "muti_open",
+                       "fieldtype":  "Int",
+                       "label":  "Multi-Person Unlock (1-4, 0 = off)"
+                   },
+                   {
+                       "fieldname":  "col_sec_1",
+                       "fieldtype":  "Column Break"
+                   },
+                   {
+                       "fieldname":  "try_alarm",
+                       "fieldtype":  "Int",
+                       "label":  "Wrong-Attempt Alarm Threshold (1-10)"
+                   },
+                   {
+                       "fieldname":  "sec_wiegand",
+                       "fieldtype":  "Section Break",
+                       "label":  "Wiegand"
+                   },
+                   {
+                       "fieldname":  "wg_format",
+                       "fieldtype":  "Select",
+                       "label":  "Wiegand Format",
+                       "options":  "0 - 26-bit\n1 - 34-bit",
+                       "default":  "0 - 26-bit"
+                   },
+                   {
+                       "fieldname":  "wg_output",
+                       "fieldtype":  "Select",
+                       "label":  "Wiegand Output",
+                       "options":  "0 - Enroll ID\n1 - 1+Enroll ID\n2 - Device ID + Enroll ID",
+                       "default":  "0 - Enroll ID"
+                   },
+                   {
+                       "fieldname":  "col_wg_1",
+                       "fieldtype":  "Column Break"
+                   },
+                   {
+                       "fieldname":  "card_output",
+                       "fieldtype":  "Check",
+                       "label":  "Card Passthrough on FP Verify"
+                   },
+                   {
+                       "fieldname":  "sec_schedules",
+                       "fieldtype":  "Section Break",
+                       "label":  "Schedules",
+                       "collapsible":  1
+                   },
+                   {
+                       "fieldname":  "day_zones",
+                       "fieldtype":  "Table",
+                       "label":  "Day Zones (up to 8)",
+                       "options":  "Bio Device Day Zone"
+                   },
+                   {
+                       "fieldname":  "week_zones",
+                       "fieldtype":  "Table",
+                       "label":  "Week Zones (up to 8)",
+                       "options":  "Bio Device Week Zone"
+                   },
+                   {
+                       "fieldname":  "lock_groups",
+                       "fieldtype":  "Table",
+                       "label":  "Multi-Person Unlock Groups",
+                       "options":  "Bio Device Lock Group"
+                   },
+                   {
+                       "fieldname":  "tab_holidays",
+                       "fieldtype":  "Tab Break",
+                       "label":  "Holidays"
+                   },
+                   {
+                       "fieldname":  "holidays_intro",
+                       "fieldtype":  "HTML",
+                       "options":  "\u003cdiv class=\u0027text-muted small\u0027\u003eUp to 30 holiday entries. Dates are MM-DD and recur yearly. Click \u003cb\u003ePush Holidays\u003c/b\u003e.\u003c/div\u003e"
+                   },
+                   {
+                       "fieldname":  "holidays",
+                       "fieldtype":  "Table",
+                       "label":  "Holidays",
+                       "options":  "Bio Device Holiday"
+                   },
+                   {
+                       "fieldname":  "tab_questionnaire",
+                       "fieldtype":  "Tab Break",
+                       "label":  "Punch Prompt"
+                   },
+                   {
+                       "fieldname":  "q_intro",
+                       "fieldtype":  "HTML",
+                       "options":  "\u003cdiv class=\u0027text-muted small\u0027\u003eConfigure the on-device event picker (in/out/on-duty/off-duty style prompt).\u003c/div\u003e"
+                   },
+                   {
+                       "fieldname":  "q_use",
+                       "fieldtype":  "Check",
+                       "label":  "Enable Punch Prompt"
+                   },
+                   {
+                       "fieldname":  "q_use_schedule",
+                       "fieldtype":  "Check",
+                       "label":  "Restrict Options by Time"
+                   },
+                   {
+                       "fieldname":  "q_card",
+                       "fieldtype":  "Check",
+                       "label":  "Only Show After Card Swipe"
+                   },
+                   {
+                       "fieldname":  "col_q_1",
+                       "fieldtype":  "Column Break"
+                   },
+                   {
+                       "fieldname":  "q_title",
+                       "fieldtype":  "Data",
+                       "label":  "Prompt Title",
+                       "default":  "Select event"
+                   },
+                   {
+                       "fieldname":  "q_voice",
+                       "fieldtype":  "Data",
+                       "label":  "Voice Prompt Text"
+                   },
+                   {
+                       "fieldname":  "q_errmsg",
+                       "fieldtype":  "Data",
+                       "label":  "Error / Fallback Message"
+                   },
+                   {
+                       "fieldname":  "sec_q_type",
+                       "fieldtype":  "Section Break"
+                   },
+                   {
+                       "fieldname":  "q_radio",
+                       "fieldtype":  "Check",
+                       "label":  "Single Choice (else multiple choice)",
+                       "default":  1
+                   },
+                   {
+                       "fieldname":  "q_optionflag",
+                       "fieldtype":  "Int",
+                       "label":  "Mandatory Option Flag"
+                   },
+                   {
+                       "fieldname":  "sec_q_items",
+                       "fieldtype":  "Section Break",
+                       "label":  "Items"
+                   },
+                   {
+                       "fieldname":  "q_items",
+                       "fieldtype":  "Table",
+                       "label":  "Options",
+                       "options":  "Bio Device Questionnaire Item"
+                   },
+                   {
+                       "fieldname":  "sec_q_sched",
+                       "fieldtype":  "Section Break",
+                       "label":  "Schedule Windows",
+                       "collapsible":  1
+                   },
+                   {
+                       "fieldname":  "q_schedules",
+                       "fieldtype":  "Table",
+                       "label":  "Windows (up to 8)",
+                       "options":  "Bio Device Questionnaire Schedule"
+                   },
+                   {
+                       "fieldname":  "tab_message",
+                       "fieldtype":  "Tab Break",
+                       "label":  "Public Message"
+                   },
+                   {
+                       "fieldname":  "message_intro",
+                       "fieldtype":  "HTML",
+                       "options":  "\u003cdiv class=\u0027text-muted small\u0027\u003eText shown on the device idle screen (up to 200 bytes). Corresponds to userprofile with enrollid = 0.\u003c/div\u003e"
+                   },
+                   {
+                       "fieldname":  "public_message",
+                       "fieldtype":  "Small Text",
+                       "label":  "Public Greeting / Message"
+                   }
+               ],
+    "permissions":  [
+                        {
+                            "role":  "System Manager",
+                            "read":  1,
+                            "write":  1,
+                            "create":  1,
+                            "delete":  1,
+                            "report":  1,
+                            "export":  1
+                        }
+                    ]
 }
