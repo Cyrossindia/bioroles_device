@@ -499,3 +499,237 @@ def send_custom_command(device: str, cmd_json: str):
 	if not isinstance(cmd, dict) or "cmd" not in cmd:
 		frappe.throw("Payload must be a JSON object with a 'cmd' field")
 	return enqueue_command(device, cmd)
+# =============================================================================
+# BEGIN Commit 2 additions - APPEND to api.py after existing code
+# =============================================================================
+
+# ---------------------------------------------------------------------------------------------
+# Reply parsers for user-scoped ret types. Each writes back into the Bio Device User record.
+# ---------------------------------------------------------------------------------------------
+
+def _find_user(sn: str, enrollid) -> "frappe.model.document.Document | None":
+	name = frappe.db.get_value("Bio Device User", {"device": sn, "enrollid": enrollid}, "name")
+	if not name:
+		return None
+	return frappe.get_doc("Bio Device User", name)
+
+
+def _parse_getusername(sn: str, data: dict):
+	if not data.get("result"):
+		return
+	user = _find_user(sn, data.get("enrollid"))
+	if user:
+		user.user_name = data.get("name") or user.user_name
+		user.save(ignore_permissions=True)
+		_notify_user_form(sn, data.get("enrollid"))
+
+
+def _parse_getuserinfo(sn: str, data: dict):
+	if not data.get("result"):
+		return
+	user = _find_user(sn, data.get("enrollid"))
+	if not user:
+		return
+	backupnum = data.get("backupnum")
+	record = data.get("record")
+	cred_type = BACKUPNUM_TYPE.get(backupnum, "Fingerprint")
+	row = next((r for r in user.credentials if r.backupnum == backupnum), None)
+	if not row:
+		row = user.append("credentials", {})
+		row.backupnum = backupnum
+	row.credential_type = cred_type
+	if cred_type in ("Card", "Password"):
+		row.record_text = record
+	else:
+		row.record_blob = record
+	user.save(ignore_permissions=True)
+	_notify_user_form(sn, data.get("enrollid"))
+
+
+def _parse_getuserlock(sn: str, data: dict):
+	if not data.get("result"):
+		return
+	user = _find_user(sn, data.get("enrollid"))
+	if not user:
+		return
+	# Store the reply payload as-is on the user record (fields are Custom Fields added later
+	# via Customize Form: user_weekzone, user_group, user_starttime, user_endtime).
+	for src, target in [
+		("weekzone", "user_weekzone"), ("group", "user_group"),
+		("starttime", "user_starttime"), ("endtime", "user_endtime"),
+	]:
+		if src in data:
+			try:
+				user.set(target, data[src])
+			except Exception:
+				pass
+	user.save(ignore_permissions=True)
+	_notify_user_form(sn, data.get("enrollid"))
+
+
+def _parse_getuserprofile_user(sn: str, data: dict):
+	"""Same handler covers the public-message case (enrollid=0) AND per-user notes."""
+	if not data.get("result"):
+		return
+	enrollid = data.get("enrollid")
+	if enrollid == 0:
+		frappe.db.set_value("Bio Device", sn, "public_message", data.get("record", ""))
+		return
+	user = _find_user(sn, enrollid)
+	if user:
+		try:
+			user.set("user_profile_note", data.get("record", ""))
+			user.save(ignore_permissions=True)
+			_notify_user_form(sn, enrollid)
+		except Exception:
+			pass
+
+
+def _notify_user_form(sn: str, enrollid):
+	frappe.publish_realtime(
+		"bio_device_user_updated",
+		{"device": sn, "enrollid": enrollid},
+		user=None, after_commit=True,
+	)
+
+
+# Extend the dispatcher so handle_terminal_reply routes user replies too.
+# (This assumes REPLY_PARSERS is defined earlier in the file. Merge the entries below into it.)
+REPLY_PARSERS.update({
+	"getusername": _parse_getusername,
+	"getuserinfo": _parse_getuserinfo,
+	"getuserlock": _parse_getuserlock,
+	"getuserprofile": _parse_getuserprofile_user,  # overrides earlier one; handles both
+})
+
+
+# ---------------------------------------------------------------------------------------------
+# User-scoped whitelisted methods called from bio_device_user.js buttons
+# ---------------------------------------------------------------------------------------------
+
+@frappe.whitelist()
+def user_get_name(device: str, enrollid: int):
+	return enqueue_command(device, {"cmd": "getusername", "enrollid": int(enrollid)})
+
+
+@frappe.whitelist()
+def user_get_info(device: str, enrollid: int, backupnum: int):
+	return enqueue_command(device, {
+		"cmd": "getuserinfo",
+		"enrollid": int(enrollid),
+		"backupnum": int(backupnum),
+	})
+
+
+@frappe.whitelist()
+def user_get_access(device: str, enrollid: int):
+	return enqueue_command(device, {"cmd": "getuserlock", "enrollid": int(enrollid)})
+
+
+@frappe.whitelist()
+def user_get_profile(device: str, enrollid: int):
+	return enqueue_command(device, {"cmd": "getuserprofile", "enrollid": int(enrollid)})
+
+
+@frappe.whitelist()
+def user_set_name(device: str, enrollid: int, name: str):
+	# setusername is batched in the protocol; a single-user rename is just a batch of one.
+	return enqueue_command(device, {
+		"cmd": "setusername",
+		"count": 1,
+		"record": [{"enrollid": int(enrollid), "name": name}],
+	})
+
+
+@frappe.whitelist()
+def user_set_info(device: str, enrollid: int, backupnum: int, record: str, admin: int = 0, name: str = None):
+	user_name = name
+	if not user_name:
+		user_name = frappe.db.get_value("Bio Device User", {"device": device, "enrollid": enrollid}, "user_name") or ""
+	return enqueue_command(device, {
+		"cmd": "setuserinfo",
+		"enrollid": int(enrollid),
+		"name": user_name,
+		"backupnum": int(backupnum),
+		"admin": int(admin),
+		"record": record,
+	})
+
+
+@frappe.whitelist()
+def user_set_access(device: str, enrollid: int,
+                    weekzone: int, starttime: str, endtime: str,
+                    weekzone2: int = None, weekzone3: int = None, weekzone4: int = None,
+                    group: int = 0):
+	record = {
+		"enrollid": int(enrollid),
+		"weekzone": int(weekzone),
+		"group": int(group),
+		"starttime": starttime,
+		"endtime": endtime,
+	}
+	if weekzone2:
+		record["weekzone2"] = int(weekzone2)
+	if weekzone3:
+		record["weekzone3"] = int(weekzone3)
+	if weekzone4:
+		record["weekzone4"] = int(weekzone4)
+	return enqueue_command(device, {
+		"cmd": "setuserlock",
+		"count": 1,
+		"record": [record],
+	})
+
+
+@frappe.whitelist()
+def user_set_profile(device: str, enrollid: int, profile: str):
+	return enqueue_command(device, {
+		"cmd": "setuserprofile",
+		"enrollid": int(enrollid),
+		"profile": profile,
+	})
+
+
+@frappe.whitelist()
+def user_enable(device: str, enrollid: int, enabled: int = 1):
+	return enqueue_command(device, {
+		"cmd": "enableuser",
+		"enrollid": int(enrollid),
+		"enflag": int(enabled),
+	})
+
+
+@frappe.whitelist()
+def user_delete(device: str, enrollid: int, backupnum: int = 13):
+	return enqueue_command(device, {
+		"cmd": "deleteuser",
+		"enrollid": int(enrollid),
+		"backupnum": int(backupnum),
+	})
+
+
+@frappe.whitelist()
+def user_delete_access(device: str, enrollid: int):
+	return enqueue_command(device, {
+		"cmd": "deleteuserlock",
+		"enrollid": int(enrollid),
+	})
+
+
+@frappe.whitelist()
+def user_remote_enroll(device: str, enrollid: int, backupnum: int, name: str = None, admin: int = 0):
+	if not name:
+		name = frappe.db.get_value("Bio Device User", {"device": device, "enrollid": enrollid}, "user_name") or ""
+	return enqueue_command(device, {
+		"cmd": "adduser",
+		"enrollid": int(enrollid),
+		"backupnum": int(backupnum),
+		"admin": int(admin),
+		"name": name,
+		"flag": 10,
+	})
+
+# =============================================================================
+# END Commit 2 additions
+# =============================================================================
+

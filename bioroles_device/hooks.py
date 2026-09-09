@@ -10,4 +10,5 @@ app_license = "MIT"
 # Register the client-side form script for Bio Device.
 doctype_js = {
     "Bio Device": "public/js/bio_device.js",
+    "Bio Device User": "public/js/bio_device_user.js",
 }
