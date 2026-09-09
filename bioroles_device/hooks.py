@@ -12,3 +12,4 @@ doctype_js = {
     "Bio Device": "public/js/bio_device.js",
     "Bio Device User": "public/js/bio_device_user.js",
 }
+
