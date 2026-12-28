@@ -110,3 +110,135 @@ frappe.ui.form.on("Bio Device", {
         });
     },
 });
+// =============================================================================
+// PHASE 2 additions for bio_device.js
+// -----------------------------------------------------------------------------
+// Append the contents of the refresh() function below INSIDE your existing
+// refresh handler in bio_device.js (merge the frm.add_custom_button calls
+// into the existing ones), OR add it as a SEPARATE frappe.ui.form.on block
+// (Frappe runs them in sequence, so this works cleanly).
+// =============================================================================
+
+frappe.ui.form.on("Bio Device", {
+    refresh(frm) {
+        if (frm.is_new()) return;
+
+        // -----------------------------------------------------------------
+        // PHASE 2: Enrolled Users tab + Add Users bulk button
+        // -----------------------------------------------------------------
+
+        // Render an "Enrolled Users" section at the bottom of the form.
+        // Uses dashboard_section for a clean read-only list; clicking a row
+        // navigates to that Bio Device User.
+        frappe.call({
+            method: "bioroles_device.api.get_enrolled_users",
+            args: { device: frm.doc.name },
+            callback: (r) => {
+                if (!r.message) return;
+                const rows = r.message;
+                let html = `<div style="margin-top:12px"><h4>Enrolled Users (${rows.length})</h4>`;
+                if (rows.length === 0) {
+                    html += `<p class="text-muted">No users enrolled on this device yet.</p>`;
+                } else {
+                    html += `<table class="table table-bordered table-condensed" style="font-size:12px"><thead><tr>
+                        <th>Enroll ID</th><th>User Name</th><th>Employee</th><th>Enabled</th><th></th>
+                    </tr></thead><tbody>`;
+                    rows.forEach(u => {
+                        const link = `/app/bio-device-user/${encodeURIComponent(u.name)}`;
+                        html += `<tr>
+                            <td>${u.enrollid || ""}</td>
+                            <td>${frappe.utils.escape_html(u.user_name || "")}</td>
+                            <td>${frappe.utils.escape_html(u.employee || "")}</td>
+                            <td>${u.enabled ? "✓" : "✗"}</td>
+                            <td><a href="${link}" class="btn btn-xs btn-default">Open</a></td>
+                        </tr>`;
+                    });
+                    html += `</tbody></table>`;
+                }
+                html += `</div>`;
+
+                // Inject into the form -- use the sidebar/footer area
+                const target = frm.fields_dict._enrolled_users_wrapper || null;
+                if (target) {
+                    target.$wrapper.html(html);
+                } else {
+                    // No HTML field to inject into -- show as a dashboard section
+                    frm.dashboard.add_section(html, __("Enrolled Users"));
+                }
+            },
+        });
+
+        // "Add Users" bulk button under the Actions group
+        frm.add_custom_button(__("Add Users (bulk)"), () => {
+            frappe.call({
+                method: "bioroles_device.api.list_employees_not_on_device",
+                args: { device: frm.doc.name },
+                callback: (r) => {
+                    const candidates = r.message || [];
+                    if (candidates.length === 0) {
+                        frappe.msgprint(__("All active Employees are already enrolled on this device."));
+                        return;
+                    }
+
+                    // Build a multi-select dialog
+                    const options_html = candidates.map(e =>
+                        `${e.name}: ${frappe.utils.escape_html(e.employee_name || "")}${e.department ? " (" + frappe.utils.escape_html(e.department) + ")" : ""}`
+                    );
+
+                    const d = new frappe.ui.Dialog({
+                        title: __("Add Users to {0}", [frm.doc.name]),
+                        fields: [
+                            {
+                                fieldname: "employees",
+                                fieldtype: "MultiSelectPills",
+                                label: __("Employees"),
+                                get_data: () => candidates.map(e => ({
+                                    value: e.name,
+                                    description: e.employee_name,
+                                })),
+                            },
+                            {
+                                fieldname: "action",
+                                fieldtype: "Select",
+                                label: __("Enrollment Action"),
+                                options: "metadata\nremote_enroll\ncopy_from_primary",
+                                default: "metadata",
+                                description: __("metadata = create record only; remote_enroll = prompt device for fingerprint capture; copy_from_primary = copy template from another device this employee is already on"),
+                            },
+                        ],
+                        primary_action_label: __("Add"),
+                        primary_action: (values) => {
+                            const selected = values.employees || [];
+                            if (!selected.length) {
+                                frappe.msgprint(__("Pick at least one employee."));
+                                return;
+                            }
+                            frappe.call({
+                                method: "bioroles_device.api.bulk_enroll_users",
+                                args: {
+                                    device: frm.doc.name,
+                                    employees: JSON.stringify(selected),
+                                    action: values.action,
+                                },
+                                freeze: true,
+                                freeze_message: __("Enrolling..."),
+                                callback: (r) => {
+                                    const res = r.message || {};
+                                    frappe.show_alert({
+                                        message: __("Created {0}, skipped {1}, errors {2}",
+                                            [(res.created || []).length, (res.skipped || []).length, (res.errors || []).length]),
+                                        indicator: (res.errors || []).length ? "orange" : "green",
+                                    }, 7);
+                                    d.hide();
+                                    frm.reload_doc();
+                                },
+                            });
+                        },
+                    });
+                    d.show();
+                },
+            });
+        }, __("Actions"));
+    },
+});
+

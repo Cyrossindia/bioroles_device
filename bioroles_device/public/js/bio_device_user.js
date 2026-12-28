@@ -167,3 +167,120 @@ frappe.ui.form.on("Bio Device User", {
         });
     },
 });
+// =============================================================================
+// PHASE 3 additions for bio_device_user.js
+// -----------------------------------------------------------------------------
+// Add this as a SEPARATE frappe.ui.form.on("Bio Device User", ...) block
+// alongside your existing one.
+// =============================================================================
+
+frappe.ui.form.on("Bio Device User", {
+    refresh(frm) {
+        if (frm.is_new()) return;
+
+        // -----------------------------------------------------------------
+        // PHASE 3: Devices tab -- show all other devices this employee is on
+        // -----------------------------------------------------------------
+
+        if (!frm.doc.employee) {
+            // Nothing to cross-reference without an Employee link
+            frm.dashboard.add_section(
+                `<p class="text-muted">Link this record to an Employee to see their other device enrollments.</p>`,
+                __("Other Devices")
+            );
+        } else {
+            frappe.call({
+                method: "bioroles_device.api.get_assigned_devices",
+                args: { employee: frm.doc.employee },
+                callback: (r) => {
+                    const rows = (r.message || []).filter(u => u.name !== frm.doc.name);
+                    let html = "";
+                    if (rows.length === 0) {
+                        html = `<p class="text-muted">${frappe.utils.escape_html(frm.doc.employee)} is not enrolled on any other device.</p>`;
+                    } else {
+                        html = `<table class="table table-bordered table-condensed" style="font-size:12px"><thead><tr>
+                            <th>Device</th><th>Enroll ID</th><th>User Name</th><th>Enabled</th><th></th>
+                        </tr></thead><tbody>`;
+                        rows.forEach(u => {
+                            const link = `/app/bio-device-user/${encodeURIComponent(u.name)}`;
+                            html += `<tr>
+                                <td>${frappe.utils.escape_html(u.device)}</td>
+                                <td>${u.enrollid || ""}</td>
+                                <td>${frappe.utils.escape_html(u.user_name || "")}</td>
+                                <td>${u.enabled ? "✓" : "✗"}</td>
+                                <td><a href="${link}" class="btn btn-xs btn-default">Open</a></td>
+                            </tr>`;
+                        });
+                        html += `</tbody></table>`;
+                    }
+                    frm.dashboard.add_section(html, __("Other Devices for this Employee"));
+                },
+            });
+        }
+
+        // "Add to Device" button under the Actions group
+        frm.add_custom_button(__("Add to Another Device"), () => {
+            if (!frm.doc.employee) {
+                frappe.msgprint(__("Set the Employee link first so we know who to add."));
+                return;
+            }
+            frappe.call({
+                method: "bioroles_device.api.list_devices_not_assigned_to_employee",
+                args: { employee: frm.doc.employee },
+                callback: (r) => {
+                    const devices = r.message || [];
+                    if (devices.length === 0) {
+                        frappe.msgprint(__("{0} is already enrolled on every device.", [frm.doc.employee]));
+                        return;
+                    }
+                    const d = new frappe.ui.Dialog({
+                        title: __("Add {0} to Device", [frm.doc.user_name || frm.doc.employee]),
+                        fields: [
+                            {
+                                fieldname: "device",
+                                fieldtype: "Select",
+                                label: __("Device"),
+                                options: devices.map(dev => dev.name).join("\n"),
+                                reqd: 1,
+                            },
+                            {
+                                fieldname: "action",
+                                fieldtype: "Select",
+                                label: __("Enrollment Action"),
+                                options: "metadata\nremote_enroll\ncopy_from_primary",
+                                default: "copy_from_primary",
+                                description: __("copy_from_primary = copies credentials from this device to the new one (fastest if templates match); remote_enroll = prompt the new device for a fresh scan; metadata = just create the record."),
+                            },
+                        ],
+                        primary_action_label: __("Add"),
+                        primary_action: (values) => {
+                            frappe.call({
+                                method: "bioroles_device.api.assign_user_to_device",
+                                args: {
+                                    employee: frm.doc.employee,
+                                    device: values.device,
+                                    action: values.action,
+                                    user_name: frm.doc.user_name,
+                                },
+                                freeze: true,
+                                freeze_message: __("Assigning..."),
+                                callback: (res) => {
+                                    const m = res.message || {};
+                                    if (m.status === "already_exists") {
+                                        frappe.show_alert({message: __("Already enrolled on that device."), indicator: "orange"}, 5);
+                                    } else {
+                                        frappe.show_alert({message: __("Enrolled. Open the new record to confirm."), indicator: "green"}, 5);
+                                    }
+                                    d.hide();
+                                    frm.reload_doc();
+                                },
+                            });
+                        },
+                    });
+                    d.show();
+                },
+            });
+        }, __("Actions"));
+    },
+});
+

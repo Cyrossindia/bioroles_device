@@ -13,3 +13,16 @@ doctype_js = {
     "Bio Device User": "public/js/bio_device_user.js",
 }
 
+# =============================================================================
+# hooks.py additions for PHASES 1-3
+# =============================================================================
+# Append this to bioroles_device/hooks.py so the Bio Device Log before_insert
+# hook fires to apply the device's In/Out direction override.
+# =============================================================================
+
+doc_events = {
+    "Bio Device Log": {
+        "before_insert": "bioroles_device.api.apply_access_direction"
+    }
+}
+

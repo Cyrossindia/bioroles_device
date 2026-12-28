@@ -1,45 +1,176 @@
-{
- "doctype": "DocType",
- "name": "Bio Device",
- "module": "Bioroles Device",
- "custom": 0,
- "autoname": "field:sn",
- "naming_rule": "By fieldname",
- "sort_field": "modified",
- "sort_order": "DESC",
- "track_changes": 1,
- "engine": "InnoDB",
- "fields": [
-  {"fieldname": "sn", "fieldtype": "Data", "label": "Serial Number", "reqd": 1, "unique": 1, "in_list_view": 1},
-  {"fieldname": "cpusn", "fieldtype": "Data", "label": "CPU Serial"},
-  {"fieldname": "model_name", "fieldtype": "Data", "label": "Model", "in_list_view": 1},
-  {"fieldname": "column_break_1", "fieldtype": "Column Break"},
-  {"fieldname": "firmware", "fieldtype": "Data", "label": "Firmware"},
-  {"fieldname": "mac", "fieldtype": "Data", "label": "MAC Address"},
-  {"fieldname": "fpalgo", "fieldtype": "Data", "label": "Fingerprint Algorithm"},
-  {"fieldname": "section_capacity", "fieldtype": "Section Break", "label": "Capacity"},
-  {"fieldname": "usersize", "fieldtype": "Int", "label": "User Capacity"},
-  {"fieldname": "fpsize", "fieldtype": "Int", "label": "Fingerprint Capacity"},
-  {"fieldname": "cardsize", "fieldtype": "Int", "label": "Card Capacity"},
-  {"fieldname": "column_break_2", "fieldtype": "Column Break"},
-  {"fieldname": "pwdsize", "fieldtype": "Int", "label": "Password Capacity"},
-  {"fieldname": "logsize", "fieldtype": "Int", "label": "Log Capacity"},
-  {"fieldname": "section_usage", "fieldtype": "Section Break", "label": "Usage (from last reg)"},
-  {"fieldname": "useduser", "fieldtype": "Int", "label": "Used Users"},
-  {"fieldname": "usedfp", "fieldtype": "Int", "label": "Used Fingerprints"},
-  {"fieldname": "usedcard", "fieldtype": "Int", "label": "Used Cards"},
-  {"fieldname": "column_break_3", "fieldtype": "Column Break"},
-  {"fieldname": "usedpwd", "fieldtype": "Int", "label": "Used Passwords"},
-  {"fieldname": "usedlog", "fieldtype": "Int", "label": "Used Logs"},
-  {"fieldname": "usednewlog", "fieldtype": "Int", "label": "Unsynced Logs"},
-  {"fieldname": "section_status", "fieldtype": "Section Break", "label": "Status"},
-  {"fieldname": "no_send_user", "fieldtype": "Check", "label": "No Auto-Send User (nosenduser)"},
-  {"fieldname": "status", "fieldtype": "Select", "label": "Status", "options": "Online\nOffline", "default": "Offline", "in_list_view": 1},
-  {"fieldname": "column_break_4", "fieldtype": "Column Break"},
-  {"fieldname": "last_seen", "fieldtype": "Datetime", "label": "Last Seen"},
-  {"fieldname": "bridge_host", "fieldtype": "Data", "label": "Owning Bridge Host"}
- ],
- "permissions": [
-  {"role": "System Manager", "read": 1, "write": 1, "create": 1, "delete": 1, "report": 1, "export": 1}
- ]
+﻿{
+    "doctype":  "DocType",
+    "name":  "Bio Device",
+    "module":  "Bioroles Device",
+    "custom":  0,
+    "autoname":  "field:sn",
+    "naming_rule":  "By fieldname",
+    "sort_field":  "modified",
+    "sort_order":  "DESC",
+    "track_changes":  1,
+    "engine":  "InnoDB",
+    "fields":  [
+                   {
+                       "fieldname":  "sn",
+                       "fieldtype":  "Data",
+                       "label":  "Serial Number",
+                       "reqd":  1,
+                       "unique":  1,
+                       "in_list_view":  1
+                   },
+                   {
+                       "fieldname":  "cpusn",
+                       "fieldtype":  "Data",
+                       "label":  "CPU Serial"
+                   },
+                   {
+                       "fieldname":  "model_name",
+                       "fieldtype":  "Data",
+                       "label":  "Model",
+                       "in_list_view":  1
+                   },
+                   {
+                       "fieldname":  "column_break_1",
+                       "fieldtype":  "Column Break"
+                   },
+                   {
+                       "fieldname":  "firmware",
+                       "fieldtype":  "Data",
+                       "label":  "Firmware"
+                   },
+                   {
+                       "fieldname":  "mac",
+                       "fieldtype":  "Data",
+                       "label":  "MAC Address"
+                   },
+                   {
+                       "fieldname":  "fpalgo",
+                       "fieldtype":  "Data",
+                       "label":  "Fingerprint Algorithm"
+                   },
+                   {
+                       "fieldname":  "section_capacity",
+                       "fieldtype":  "Section Break",
+                       "label":  "Capacity"
+                   },
+                   {
+                       "fieldname":  "usersize",
+                       "fieldtype":  "Int",
+                       "label":  "User Capacity"
+                   },
+                   {
+                       "fieldname":  "fpsize",
+                       "fieldtype":  "Int",
+                       "label":  "Fingerprint Capacity"
+                   },
+                   {
+                       "fieldname":  "cardsize",
+                       "fieldtype":  "Int",
+                       "label":  "Card Capacity"
+                   },
+                   {
+                       "fieldname":  "column_break_2",
+                       "fieldtype":  "Column Break"
+                   },
+                   {
+                       "fieldname":  "pwdsize",
+                       "fieldtype":  "Int",
+                       "label":  "Password Capacity"
+                   },
+                   {
+                       "fieldname":  "logsize",
+                       "fieldtype":  "Int",
+                       "label":  "Log Capacity"
+                   },
+                   {
+                       "fieldname":  "section_usage",
+                       "fieldtype":  "Section Break",
+                       "label":  "Usage (from last reg)"
+                   },
+                   {
+                       "fieldname":  "useduser",
+                       "fieldtype":  "Int",
+                       "label":  "Used Users"
+                   },
+                   {
+                       "fieldname":  "usedfp",
+                       "fieldtype":  "Int",
+                       "label":  "Used Fingerprints"
+                   },
+                   {
+                       "fieldname":  "usedcard",
+                       "fieldtype":  "Int",
+                       "label":  "Used Cards"
+                   },
+                   {
+                       "fieldname":  "column_break_3",
+                       "fieldtype":  "Column Break"
+                   },
+                   {
+                       "fieldname":  "usedpwd",
+                       "fieldtype":  "Int",
+                       "label":  "Used Passwords"
+                   },
+                   {
+                       "fieldname":  "usedlog",
+                       "fieldtype":  "Int",
+                       "label":  "Used Logs"
+                   },
+                   {
+                       "fieldname":  "usednewlog",
+                       "fieldtype":  "Int",
+                       "label":  "Unsynced Logs"
+                   },
+                   {
+                       "fieldname":  "section_status",
+                       "fieldtype":  "Section Break",
+                       "label":  "Status"
+                   },
+                   {
+                       "fieldname":  "no_send_user",
+                       "fieldtype":  "Check",
+                       "label":  "No Auto-Send User (nosenduser)"
+                   },
+                   {
+                       "fieldname":  "status",
+                       "fieldtype":  "Select",
+                       "label":  "Status",
+                       "options":  "Online\nOffline",
+                       "default":  "Offline",
+                       "in_list_view":  1
+                   },
+                   {
+                       "fieldname":  "access_direction",
+                       "fieldtype":  "Select",
+                       "label":  "Access Direction",
+                       "options":  "Mixed\nIn\nOut",
+                       "default":  "Mixed",
+                       "description":  "Overrides inout on Bio Device Log. Mixed = device decides. In = entry turnstile. Out = exit turnstile."
+                   },
+                   {
+                       "fieldname":  "column_break_4",
+                       "fieldtype":  "Column Break"
+                   },
+                   {
+                       "fieldname":  "last_seen",
+                       "fieldtype":  "Datetime",
+                       "label":  "Last Seen"
+                   },
+                   {
+                       "fieldname":  "bridge_host",
+                       "fieldtype":  "Data",
+                       "label":  "Owning Bridge Host"
+                   }
+               ],
+    "permissions":  [
+                        {
+                            "role":  "System Manager",
+                            "read":  1,
+                            "write":  1,
+                            "create":  1,
+                            "delete":  1,
+                            "report":  1,
+                            "export":  1
+                        }
+                    ]
 }

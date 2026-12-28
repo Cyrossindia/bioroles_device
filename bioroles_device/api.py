@@ -733,3 +733,309 @@ def user_remote_enroll(device: str, enrollid: int, backupnum: int, name: str = N
 # END Commit 2 additions
 # =============================================================================
 
+# =============================================================================
+# PHASES 1-3 additions -- APPEND to the end of bioroles_device/api.py
+# =============================================================================
+#
+# Adds:
+#   PHASE 1: apply_access_direction()       -- doc hook: overrides Bio Device Log.inout based on device's In/Out config
+#   PHASE 2: get_enrolled_users(device)     -- returns Bio Device User rows for one device
+#            bulk_enroll_users(device, employees, action) -- adds many users to one device
+#   PHASE 3: get_assigned_devices(employee) -- returns all Bio Device Users for one employee (across devices)
+#            assign_user_to_device(employee, device, enrollid, action, copy_from) -- adds one user to one device
+#
+# Paste everything below between the "BEGIN PHASES 1-3" and "END PHASES 1-3" markers.
+# =============================================================================
+# BEGIN PHASES 1-3
+# =============================================================================
+
+
+# --- PHASE 1: In/Out override --------------------------------------------------------------
+
+def apply_access_direction(doc, method=None):
+	"""
+	Before a Bio Device Log is inserted, look at the Bio Device's access_direction
+	setting and override inout accordingly. "Mixed" means keep whatever the device sent.
+	Registered via hooks.doc_events in hooks.py.
+	"""
+	if not getattr(doc, "device", None):
+		return
+	direction = frappe.db.get_value("Bio Device", doc.device, "access_direction")
+	if direction == "In":
+		doc.inout = "0 - In"
+	elif direction == "Out":
+		doc.inout = "1 - Out"
+	# direction == "Mixed" or None: keep whatever device sent
+
+
+# --- PHASE 2: Enrolled Users on Bio Device -------------------------------------------------
+
+@frappe.whitelist()
+def get_enrolled_users(device):
+	"""Return all Bio Device User rows linked to one device, for the Enrolled Users tab."""
+	rows = frappe.db.sql(
+		"""
+		select name, enrollid, user_name, employee, admin, enabled
+		from `tabBio Device User`
+		where device = %s
+		order by enrollid asc
+		""",
+		(device,),
+		as_dict=True,
+	)
+	return rows
+
+
+@frappe.whitelist()
+def bulk_enroll_users(device, employees, action="metadata"):
+	"""
+	Add multiple Employees as Bio Device Users on one device.
+	employees: JSON list of Employee ids.
+	action: 'metadata' (just create the row), 'remote_enroll' (also queue adduser prompt on device),
+	        or 'copy_from_primary' (find the employee's existing Bio Device User and copy credentials).
+	Returns a summary {created: [...], skipped: [...], errors: [...]}.
+	"""
+	if isinstance(employees, str):
+		employees = json.loads(employees)
+
+	created, skipped, errors = [], [], []
+
+	for emp in employees:
+		# Check if this employee is already enrolled on this device
+		existing = frappe.db.exists("Bio Device User", {"device": device, "employee": emp})
+		if existing:
+			skipped.append({"employee": emp, "reason": "already enrolled", "existing": existing})
+			continue
+
+		try:
+			# Assign the next free enrollid on this device
+			max_enrollid = frappe.db.sql(
+				"select coalesce(max(enrollid), 0) from `tabBio Device User` where device = %s",
+				(device,),
+			)[0][0]
+			next_enrollid = int(max_enrollid) + 1
+
+			emp_name = frappe.db.get_value("Employee", emp, "employee_name") or emp
+
+			user = frappe.get_doc({
+				"doctype": "Bio Device User",
+				"device": device,
+				"enrollid": next_enrollid,
+				"user_name": emp_name,
+				"employee": emp,
+				"enabled": 1,
+				"admin": 0,
+			})
+			user.insert(ignore_permissions=True)
+			created.append({"employee": emp, "enrollid": next_enrollid, "name": user.name})
+
+			if action == "remote_enroll":
+				# Queue a remote fingerprint enrollment prompt on the device
+				enqueue_command(device, {
+					"cmd": "adduser",
+					"enrollid": next_enrollid,
+					"backupnum": 0,
+					"admin": 0,
+					"name": emp_name,
+					"flag": 10,
+				})
+			elif action == "copy_from_primary":
+				# Find another Bio Device User row for the same employee that already has credentials
+				source = frappe.db.sql(
+					"""
+					select u.name, u.device, u.enrollid
+					from `tabBio Device User` u
+					join `tabBio Device Credential` c on c.parent = u.name
+					where u.employee = %s and u.device != %s
+					limit 1
+					""",
+					(emp, device),
+					as_dict=True,
+				)
+				if source:
+					src_row = source[0]
+					src_cred = frappe.db.sql(
+						"""
+						select backupnum, credential_type, record_text, record_blob
+						from `tabBio Device Credential`
+						where parent = %s
+						""",
+						(src_row.name,),
+						as_dict=True,
+					)
+					for cred in src_cred:
+						record = cred.record_text if cred.credential_type in ("Card", "Password") else cred.record_blob
+						enqueue_command(device, {
+							"cmd": "setuserinfo",
+							"enrollid": next_enrollid,
+							"name": emp_name,
+							"backupnum": cred.backupnum,
+							"admin": 0,
+							"record": record,
+						})
+				else:
+					# No source -- fall back to remote enroll
+					enqueue_command(device, {
+						"cmd": "adduser",
+						"enrollid": next_enrollid,
+						"backupnum": 0,
+						"admin": 0,
+						"name": emp_name,
+						"flag": 10,
+					})
+		except Exception as e:
+			errors.append({"employee": emp, "error": str(e)})
+			frappe.log_error(frappe.get_traceback(), f"bulk_enroll_users failed for {emp}")
+
+	return {"created": created, "skipped": skipped, "errors": errors}
+
+
+# --- PHASE 3: Devices tab on Bio Device User -----------------------------------------------
+
+@frappe.whitelist()
+def get_assigned_devices(employee):
+	"""All Bio Device User rows for one employee -- which devices they're enrolled on."""
+	if not employee:
+		return []
+	return frappe.db.sql(
+		"""
+		select name, device, enrollid, user_name, enabled, admin
+		from `tabBio Device User`
+		where employee = %s
+		order by device asc
+		""",
+		(employee,),
+		as_dict=True,
+	)
+
+
+@frappe.whitelist()
+def assign_user_to_device(employee, device, action="metadata", enrollid=None, user_name=None):
+	"""
+	Add one Employee to one device. Returns the created Bio Device User name.
+	action: 'metadata', 'remote_enroll', or 'copy_from_primary'.
+	enrollid: optional; auto-assigned if omitted.
+	"""
+	# Guard against duplicates
+	existing = frappe.db.exists("Bio Device User", {"device": device, "employee": employee})
+	if existing:
+		return {"status": "already_exists", "name": existing}
+
+	if not enrollid:
+		max_enrollid = frappe.db.sql(
+			"select coalesce(max(enrollid), 0) from `tabBio Device User` where device = %s",
+			(device,),
+		)[0][0]
+		enrollid = int(max_enrollid) + 1
+
+	if not user_name:
+		user_name = frappe.db.get_value("Employee", employee, "employee_name") or employee
+
+	user = frappe.get_doc({
+		"doctype": "Bio Device User",
+		"device": device,
+		"enrollid": int(enrollid),
+		"user_name": user_name,
+		"employee": employee,
+		"enabled": 1,
+		"admin": 0,
+	})
+	user.insert(ignore_permissions=True)
+
+	if action == "remote_enroll":
+		enqueue_command(device, {
+			"cmd": "adduser",
+			"enrollid": int(enrollid),
+			"backupnum": 0,
+			"admin": 0,
+			"name": user_name,
+			"flag": 10,
+		})
+	elif action == "copy_from_primary":
+		source = frappe.db.sql(
+			"""
+			select u.name as user_name_fk
+			from `tabBio Device User` u
+			join `tabBio Device Credential` c on c.parent = u.name
+			where u.employee = %s and u.device != %s
+			limit 1
+			""",
+			(employee, device),
+			as_dict=True,
+		)
+		if source:
+			src_cred = frappe.db.sql(
+				"""
+				select backupnum, credential_type, record_text, record_blob
+				from `tabBio Device Credential`
+				where parent = %s
+				""",
+				(source[0].user_name_fk,),
+				as_dict=True,
+			)
+			for cred in src_cred:
+				record = cred.record_text if cred.credential_type in ("Card", "Password") else cred.record_blob
+				enqueue_command(device, {
+					"cmd": "setuserinfo",
+					"enrollid": int(enrollid),
+					"name": user_name,
+					"backupnum": cred.backupnum,
+					"admin": 0,
+					"record": record,
+				})
+		else:
+			enqueue_command(device, {
+				"cmd": "adduser",
+				"enrollid": int(enrollid),
+				"backupnum": 0,
+				"admin": 0,
+				"name": user_name,
+				"flag": 10,
+			})
+
+	return {"status": "created", "name": user.name, "enrollid": enrollid}
+
+
+@frappe.whitelist()
+def list_employees_not_on_device(device):
+	"""Dropdown source for the 'Add Users' dialog on Bio Device: Employees not yet enrolled on this device."""
+	return frappe.db.sql(
+		"""
+		select e.name, e.employee_name, e.department
+		from `tabEmployee` e
+		where e.status = 'Active'
+		  and not exists (
+		    select 1 from `tabBio Device User` u
+		    where u.employee = e.name and u.device = %s
+		  )
+		order by e.employee_name asc
+		limit 200
+		""",
+		(device,),
+		as_dict=True,
+	)
+
+
+@frappe.whitelist()
+def list_devices_not_assigned_to_employee(employee):
+	"""Dropdown source for the 'Add to Device' dialog on Bio Device User: devices this employee isn't on yet."""
+	if not employee:
+		return []
+	return frappe.db.sql(
+		"""
+		select d.name, d.model_name, d.status
+		from `tabBio Device` d
+		where not exists (
+		  select 1 from `tabBio Device User` u
+		  where u.device = d.name and u.employee = %s
+		)
+		order by d.name asc
+		""",
+		(employee,),
+		as_dict=True,
+	)
+
+
+# =============================================================================
+# END PHASES 1-3
+# =============================================================================
