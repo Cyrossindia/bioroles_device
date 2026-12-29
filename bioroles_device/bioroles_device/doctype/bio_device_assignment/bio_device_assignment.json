@@ -1,0 +1,18 @@
+{
+ "doctype": "DocType",
+ "name": "Bio Device Assignment",
+ "module": "Bioroles Device",
+ "custom": 0,
+ "istable": 1,
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "sort_field": "device",
+ "sort_order": "ASC",
+ "fields": [
+  {"fieldname": "device", "fieldtype": "Link", "options": "Bio Device", "label": "Device", "reqd": 1, "in_list_view": 1, "columns": 3},
+  {"fieldname": "status", "fieldtype": "Select", "options": "Pending\nEnrolled\nFailed\nRemoved", "default": "Pending", "label": "Status", "in_list_view": 1, "columns": 2},
+  {"fieldname": "pushed_at", "fieldtype": "Datetime", "label": "Last Pushed", "read_only": 1, "in_list_view": 1, "columns": 2},
+  {"fieldname": "last_error", "fieldtype": "Small Text", "label": "Last Error", "read_only": 1}
+ ],
+ "permissions": []
+}
