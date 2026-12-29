@@ -160,6 +160,16 @@
                        "fieldname":  "bridge_host",
                        "fieldtype":  "Data",
                        "label":  "Owning Bridge Host"
+                   },
+                   {
+                       "fieldname":  "enrolled_users_tab",
+                       "fieldtype":  "Tab Break",
+                       "label":  "Users"
+                   },
+                   {
+                       "fieldname":  "enrolled_users_html",
+                       "fieldtype":  "HTML",
+                       "label":  "Users"
                    }
                ],
     "permissions":  [

@@ -1039,3 +1039,186 @@ def list_devices_not_assigned_to_employee(employee):
 # =============================================================================
 # END PHASES 1-3
 # =============================================================================
+# =============================================================================
+# PHASE 4 additions -- APPEND to bioroles_device/api.py
+# =============================================================================
+# Simpler API surface:
+#   - add_user_to_device(device, source_user_name)  -- copies a user from another device
+#   - remove_user_from_device(device_user_name)     -- deletes the row + queues deleteuser on device
+#   - get_users_on_other_devices(this_device)       -- source list for the Add dialog
+#   - get_user_assignments(user_name)               -- devices this user_name is on
+#   - get_devices_not_assigned_to(user_name)        -- source list for Add to Device dialog
+#
+# Replaces the Phase 2/3 bulk helpers (they can stay or be removed; JS no longer calls them).
+# =============================================================================
+# BEGIN PHASE 4
+# =============================================================================
+
+
+def _next_enrollid(device):
+	"""Returns the next free enrollid on a device."""
+	max_val = frappe.db.sql(
+		"select coalesce(max(enrollid), 0) from `tabBio Device User` where device = %s",
+		(device,),
+	)[0][0]
+	return int(max_val) + 1
+
+
+@frappe.whitelist()
+def get_users_on_other_devices(this_device):
+	"""
+	Returns a de-duplicated list of users enrolled on OTHER devices,
+	keyed by user_name. For each user_name we return one source record
+	so the Add dialog can copy credentials from it.
+	"""
+	rows = frappe.db.sql(
+		"""
+		select u.name, u.device, u.enrollid, u.user_name
+		from `tabBio Device User` u
+		where u.device != %s
+		  and ifnull(u.user_name, '') != ''
+		order by u.user_name asc, u.device asc
+		""",
+		(this_device,),
+		as_dict=True,
+	)
+	# Keep one source row per user_name (first occurrence)
+	seen = {}
+	for r in rows:
+		if r.user_name not in seen:
+			seen[r.user_name] = r
+	return list(seen.values())
+
+
+@frappe.whitelist()
+def add_user_to_device(device, source_user_name=None, source_bdu=None, user_name=None):
+	"""
+	Add a user to a device.
+	Either pass source_bdu (an existing Bio Device User to copy name + credentials from)
+	or user_name (just register a fresh name on the device, enrollment happens later).
+
+	Pushes a setusername so the device knows the display name; if a source Bio Device User
+	has credentials, also pushes setuserinfo for each credential slot (card / fingerprint / face).
+
+	Fingerprint templates are per-device cryptographically on some firmware -- if the device
+	doesn't accept the pushed template, the user will still need to enroll fresh on this device.
+	"""
+	# Idempotent: skip if the same user_name already exists on this device
+	target_name = user_name or source_user_name
+	if target_name:
+		existing = frappe.db.exists("Bio Device User", {"device": device, "user_name": target_name})
+		if existing:
+			return {"status": "already_exists", "name": existing}
+
+	# Allocate enrollid
+	enrollid = _next_enrollid(device)
+
+	# Build the new record
+	new_doc = frappe.get_doc({
+		"doctype": "Bio Device User",
+		"device": device,
+		"enrollid": enrollid,
+		"user_name": target_name,
+		"enabled": 1,
+		"admin": 0,
+	})
+
+	# Copy Employee link from source if provided (no match-by-employee for add, but we carry it forward)
+	source_doc = None
+	if source_bdu:
+		try:
+			source_doc = frappe.get_doc("Bio Device User", source_bdu)
+			if source_doc.get("employee"):
+				new_doc.employee = source_doc.employee
+		except Exception:
+			source_doc = None
+
+	new_doc.insert(ignore_permissions=True)
+
+	# Queue a push to the device: set the display name
+	enqueue_command(device, {
+		"cmd": "setusername",
+		"count": 1,
+		"record": [{"enrollid": enrollid, "name": target_name or ""}],
+	})
+
+	# If source has credentials, push them over too so the user can use the device immediately
+	if source_doc and getattr(source_doc, "credentials", None):
+		for cred in source_doc.credentials:
+			record = cred.record_text if cred.credential_type in ("Card", "Password") else cred.record_blob
+			if not record:
+				continue
+			enqueue_command(device, {
+				"cmd": "setuserinfo",
+				"enrollid": enrollid,
+				"name": target_name or "",
+				"backupnum": cred.backupnum,
+				"admin": 0,
+				"record": record,
+			})
+
+	return {"status": "created", "name": new_doc.name, "enrollid": enrollid}
+
+
+@frappe.whitelist()
+def remove_user_from_device(device_user_name):
+	"""
+	Delete one Bio Device User row and queue a deleteuser command to the device.
+	device_user_name = the autoname/uuid of the Bio Device User doc.
+	"""
+	doc = frappe.get_doc("Bio Device User", device_user_name)
+	device = doc.device
+	enrollid = doc.enrollid
+	frappe.delete_doc("Bio Device User", device_user_name, ignore_permissions=True)
+	enqueue_command(device, {
+		"cmd": "deleteuser",
+		"enrollid": int(enrollid),
+		"backupnum": 13,  # 13 = delete everything (name + all credentials)
+	})
+	return {"status": "removed", "device": device, "enrollid": enrollid}
+
+
+@frappe.whitelist()
+def get_user_assignments(user_name):
+	"""All Bio Device User rows that share this user_name -- the devices this person is on."""
+	if not user_name:
+		return []
+	return frappe.db.sql(
+		"""
+		select name, device, enrollid, user_name, enabled, admin
+		from `tabBio Device User`
+		where user_name = %s
+		order by device asc
+		""",
+		(user_name,),
+		as_dict=True,
+	)
+
+
+@frappe.whitelist()
+def get_devices_not_assigned_to(user_name):
+	"""Dropdown source: devices this user_name is NOT already on."""
+	if not user_name:
+		return frappe.db.sql(
+			"select name, model_name, status from `tabBio Device` order by name asc",
+			as_dict=True,
+		)
+	return frappe.db.sql(
+		"""
+		select d.name, d.model_name, d.status
+		from `tabBio Device` d
+		where not exists (
+		  select 1 from `tabBio Device User` u
+		  where u.device = d.name and u.user_name = %s
+		)
+		order by d.name asc
+		""",
+		(user_name,),
+		as_dict=True,
+	)
+
+
+# =============================================================================
+# END PHASE 4
+# =============================================================================
+

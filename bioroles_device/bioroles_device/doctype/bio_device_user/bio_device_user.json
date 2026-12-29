@@ -70,6 +70,16 @@
                        "fieldtype":  "Table",
                        "label":  "Credentials",
                        "options":  "Bio Device Credential"
+                   },
+                   {
+                       "fieldname":  "devices_tab",
+                       "fieldtype":  "Tab Break",
+                       "label":  "Devices"
+                   },
+                   {
+                       "fieldname":  "devices_html",
+                       "fieldtype":  "HTML",
+                       "label":  "Devices"
                    }
                ],
     "permissions":  [

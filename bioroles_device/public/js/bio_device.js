@@ -242,3 +242,195 @@ frappe.ui.form.on("Bio Device", {
     },
 });
 
+// =============================================================================
+// PHASE 4 bio_device.js -- APPEND
+// Renders the "Enrolled Users" tab + simpler Add/Remove flow.
+// Requires a Tab Break + HTML field in bio_device.json (see 04_tab_fields.json).
+// =============================================================================
+
+frappe.ui.form.on("Bio Device", {
+    refresh(frm) {
+        if (frm.is_new()) return;
+
+        // --- PHASE 4: Enrolled Users tab ---
+        render_enrolled_users_tab(frm);
+
+        // Add Users button -- under the "Users" dropdown (for discoverability alongside the Users tab)
+        frm.add_custom_button(__("Add Users"), () => open_add_users_dialog(frm), __("Users"));
+        frm.add_custom_button(__("Refresh list"), () => render_enrolled_users_tab(frm), __("Users"));
+    },
+});
+
+function render_enrolled_users_tab(frm) {
+    const target = frm.fields_dict.enrolled_users_html;
+    if (!target) return;
+    target.$wrapper.html(`<p class="text-muted">Loading…</p>`);
+
+    frappe.call({
+        method: "bioroles_device.api.get_enrolled_users",
+        args: { device: frm.doc.name },
+        callback: (r) => {
+            const rows = r.message || [];
+            if (rows.length === 0) {
+                target.$wrapper.html(
+                    `<div style="padding:20px;text-align:center" class="text-muted">
+                        No users enrolled on this device yet. Click <b>Users → Add Users</b> to enroll someone from another device.
+                    </div>`
+                );
+                return;
+            }
+
+            let html = `
+                <div style="margin-bottom:10px">
+                    <b>${rows.length}</b> user${rows.length === 1 ? "" : "s"} enrolled
+                </div>
+                <table class="table table-bordered table-condensed" style="font-size:13px">
+                    <thead><tr>
+                        <th style="width:30px"><input type="checkbox" id="bdu-select-all"></th>
+                        <th>Enroll ID</th>
+                        <th>User Name</th>
+                        <th>Enabled</th>
+                        <th style="width:80px"></th>
+                    </tr></thead>
+                    <tbody>`;
+            rows.forEach(u => {
+                const link = `/app/bio-device-user/${encodeURIComponent(u.name)}`;
+                html += `<tr>
+                    <td><input type="checkbox" class="bdu-row" data-name="${frappe.utils.escape_html(u.name)}" data-username="${frappe.utils.escape_html(u.user_name || '')}"></td>
+                    <td>${u.enrollid || ""}</td>
+                    <td>${frappe.utils.escape_html(u.user_name || "")}</td>
+                    <td>${u.enabled ? "✓" : "✗"}</td>
+                    <td><a href="${link}" class="btn btn-xs btn-default">Open</a></td>
+                </tr>`;
+            });
+            html += `</tbody></table>
+                <button class="btn btn-sm btn-danger" id="bdu-remove-selected" style="margin-top:8px">
+                    Remove selected from this device
+                </button>`;
+            target.$wrapper.html(html);
+
+            // Wire select-all
+            target.$wrapper.find("#bdu-select-all").on("change", function () {
+                target.$wrapper.find(".bdu-row").prop("checked", this.checked);
+            });
+
+            // Wire remove button
+            target.$wrapper.find("#bdu-remove-selected").on("click", function () {
+                const selected = target.$wrapper.find(".bdu-row:checked").map(function () {
+                    return { name: $(this).data("name"), user_name: $(this).data("username") };
+                }).get();
+
+                if (selected.length === 0) {
+                    frappe.msgprint(__("Select at least one user to remove."));
+                    return;
+                }
+                frappe.confirm(
+                    __("Remove {0} user(s) from this device? A deleteuser command will be queued.", [selected.length]),
+                    () => {
+                        let pending = selected.length;
+                        selected.forEach(s => {
+                            frappe.call({
+                                method: "bioroles_device.api.remove_user_from_device",
+                                args: { device_user_name: s.name },
+                                callback: () => {
+                                    pending--;
+                                    if (pending === 0) {
+                                        frappe.show_alert({message: __("Removed {0} user(s).", [selected.length]), indicator: "green"}, 5);
+                                        render_enrolled_users_tab(frm);
+                                    }
+                                },
+                            });
+                        });
+                    }
+                );
+            });
+        },
+    });
+}
+
+function open_add_users_dialog(frm) {
+    frappe.call({
+        method: "bioroles_device.api.get_users_on_other_devices",
+        args: { this_device: frm.doc.name },
+        callback: (r) => {
+            const candidates = r.message || [];
+            if (candidates.length === 0) {
+                frappe.msgprint(__("No users exist on any other device to copy from. Enroll someone first on another device."));
+                return;
+            }
+
+            const d = new frappe.ui.Dialog({
+                title: __("Add Users to {0}", [frm.doc.name]),
+                size: "large",
+                fields: [
+                    {
+                        fieldname: "info_html",
+                        fieldtype: "HTML",
+                        options: `<p class="text-muted" style="margin-bottom:10px">
+                            Select users from other devices to add here. The display name is pushed to the device, and credentials are copied over if the source device has any. The user may still need to enroll fingerprints on this device if the templates aren't compatible.
+                        </p>`,
+                    },
+                    {
+                        fieldname: "users_html",
+                        fieldtype: "HTML",
+                    },
+                ],
+                primary_action_label: __("Add Selected"),
+                primary_action: () => {
+                    const selected = d.$wrapper.find(".addu-row:checked").map(function () {
+                        return { name: $(this).data("name"), user_name: $(this).data("username") };
+                    }).get();
+                    if (selected.length === 0) {
+                        frappe.msgprint(__("Select at least one user."));
+                        return;
+                    }
+                    let pending = selected.length;
+                    selected.forEach(s => {
+                        frappe.call({
+                            method: "bioroles_device.api.add_user_to_device",
+                            args: {
+                                device: frm.doc.name,
+                                source_bdu: s.name,
+                                source_user_name: s.user_name,
+                            },
+                            callback: () => {
+                                pending--;
+                                if (pending === 0) {
+                                    frappe.show_alert({message: __("Added {0} user(s).", [selected.length]), indicator: "green"}, 5);
+                                    d.hide();
+                                    render_enrolled_users_tab(frm);
+                                }
+                            },
+                        });
+                    });
+                },
+            });
+
+            // Build the user picker table
+            let picker = `<table class="table table-bordered table-condensed" style="font-size:13px">
+                <thead><tr>
+                    <th style="width:30px"><input type="checkbox" id="addu-select-all"></th>
+                    <th>User Name</th>
+                    <th>Source Device</th>
+                    <th>Enroll ID (source)</th>
+                </tr></thead><tbody>`;
+            candidates.forEach(c => {
+                picker += `<tr>
+                    <td><input type="checkbox" class="addu-row" data-name="${frappe.utils.escape_html(c.name)}" data-username="${frappe.utils.escape_html(c.user_name || '')}"></td>
+                    <td>${frappe.utils.escape_html(c.user_name || "")}</td>
+                    <td>${frappe.utils.escape_html(c.device)}</td>
+                    <td>${c.enrollid || ""}</td>
+                </tr>`;
+            });
+            picker += `</tbody></table>`;
+            d.fields_dict.users_html.$wrapper.html(picker);
+
+            d.$wrapper.find("#addu-select-all").on("change", function () {
+                d.$wrapper.find(".addu-row").prop("checked", this.checked);
+            });
+
+            d.show();
+        },
+    });
+}
+
