@@ -42,11 +42,29 @@ MODE_MAP = {0: "0 - Fingerprint", 1: "1 - Card", 2: "2 - Password"}
 
 
 def _payload(data):
-	"""The bridge always sends {"data": {...}}. Accept either wrapped or raw."""
+	"""Bridge sends {"data": {...}}. Accept wrapped/raw, handle string-serialized inner data,
+	fall back to form_dict / request body if nothing arrived as kwargs."""
+	if not data:
+		data = dict(frappe.local.form_dict or {})
+		if not data.get("data"):
+			try:
+				raw = frappe.request.get_data(as_text=True) if frappe.request else ""
+				if raw:
+					parsed = json.loads(raw)
+					if isinstance(parsed, dict):
+						data = parsed
+			except Exception:
+				pass
 	if isinstance(data, str):
 		data = json.loads(data)
-	if isinstance(data, dict) and "data" in data and len(data) == 1:
-		return data["data"]
+	if isinstance(data, dict) and "data" in data:
+		inner = data["data"]
+		if isinstance(inner, str):
+			try:
+				inner = json.loads(inner)
+			except Exception:
+				pass
+		return inner or {}
 	return data or {}
 
 
