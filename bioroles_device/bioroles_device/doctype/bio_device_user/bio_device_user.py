@@ -1,39 +1,34 @@
+# Copyright (c) 2025, Cyross Industries and contributors
+# For license information, please see license.txt
+
 import frappe
 from frappe.model.document import Document
 
 
 class BioDeviceUser(Document):
+	"""Person-centric user in the Bioroles device fleet.
+
+	Keyed by enrollid (globally unique). Device assignments live in the
+	`assigned_devices` child table, not on the parent. No `device` field.
+	"""
+
 	def validate(self):
-		# enrollid is only unique per-device, not globally -- enforce that here since
-		# autoname is a hash (Frappe has no native composite-unique constraint via JSON).
-		existing = frappe.db.get_value(
+		# Ensure enrollid is present and unique.
+		if self.enrollid is None:
+			frappe.throw("Enroll ID is required")
+
+		try:
+			enrollid = int(self.enrollid)
+		except (TypeError, ValueError):
+			frappe.throw(f"Enroll ID must be numeric, got: {self.enrollid!r}")
+
+		# Uniqueness check by enrollid, excluding self.
+		conflict = frappe.db.exists(
 			"Bio Device User",
-			{"device": self.device, "enrollid": self.enrollid, "name": ["!=", self.name]},
-			"name",
+			{"enrollid": enrollid, "name": ["!=", self.name or ""]},
 		)
-		if existing:
+		if conflict:
 			frappe.throw(
-				f"Bio Device User already exists for device {self.device}, enrollid {self.enrollid}: {existing}"
+				f"Enroll ID {enrollid} is already assigned to {conflict}. "
+				"Each person must have a unique enrollid."
 			)
-
-
-def get_or_create(device: str, enrollid: int, user_name: str = None, admin: int = 0) -> "BioDeviceUser":
-	"""Idempotent upsert helper used by the api.py ingestion handlers."""
-	name = frappe.db.get_value("Bio Device User", {"device": device, "enrollid": enrollid}, "name")
-	if name:
-		doc = frappe.get_doc("Bio Device User", name)
-	else:
-		doc = frappe.new_doc("Bio Device User")
-		doc.device = device
-		doc.enrollid = enrollid
-
-	if user_name is not None:
-		doc.user_name = user_name
-	admin_map = {0: "0 - Normal", 1: "1 - Administrator", 2: "2 - Super User"}
-	doc.admin = admin_map.get(admin, "0 - Normal")
-
-	if doc.is_new():
-		doc.insert(ignore_permissions=True)
-	else:
-		doc.save(ignore_permissions=True)
-	return doc
