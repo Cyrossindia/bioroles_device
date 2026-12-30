@@ -245,7 +245,6 @@ def ingest_user(**kwargs):
 			user = frappe.get_doc({
 				"doctype": "Bio Device User",
 				"enrollid": int(enrollid),
-				"user_key": f"BDU-{int(enrollid)}",
 				"user_name": data.get("name") or "",
 				"admin": "0 - Normal",
 				"enabled": 1,
@@ -610,7 +609,24 @@ def unassign_user_from_devices(user_name, devices):
 	return result
 
 
-# ---- Device-wide buttons (unchanged behavior from pre-S2) --------------------
+# ---- Doc hook: In/Out override on Bio Device Log ----------------------------
+# Registered in hooks.doc_events. Reads the device's access_direction setting
+# and overrides the log's inout field. "Mixed" (or missing field) leaves it alone.
+
+def apply_access_direction(doc, method=None):
+	if not getattr(doc, "device", None):
+		return
+	try:
+		direction = frappe.db.get_value("Bio Device", doc.device, "access_direction")
+	except Exception:
+		return
+	if direction == "In":
+		doc.inout = "0 - In"
+	elif direction == "Out":
+		doc.inout = "1 - Out"
+
+
+# ---- Device-wide buttons ----------------------------------------------------
 
 @frappe.whitelist()
 def open_door(device, door_num=None):
@@ -634,6 +650,108 @@ def push_device_time(device):
 @frappe.whitelist()
 def sync_device_time(device):
 	return enqueue_command(device, {"cmd": "gettime"})
+
+
+# =============================================================================
+# Device-wide Sync / Push / Danger Zone commands
+# =============================================================================
+
+@frappe.whitelist()
+def sync_devinfo(device):
+	"""Query the device for its current settings."""
+	return enqueue_command(device, {"cmd": "getdevinfo", "stn": True})
+
+
+@frappe.whitelist()
+def push_devinfo(device, params):
+	"""Push device-wide settings. params = JSON dict of fields (volume, verify_mode, etc.)."""
+	if isinstance(params, str):
+		params = json.loads(params)
+	cmd = {"cmd": "setdevinfo", "stn": True}
+	cmd.update(params)
+	return enqueue_command(device, cmd)
+
+
+@frappe.whitelist()
+def sync_devlock(device):
+	"""Query the device's access-control configuration."""
+	return enqueue_command(device, {"cmd": "getdevlock", "stn": True})
+
+
+@frappe.whitelist()
+def push_devlock(device, params):
+	"""Push access-controller settings (door delay, antipass, interlock, etc.)."""
+	if isinstance(params, str):
+		params = json.loads(params)
+	cmd = {"cmd": "setdevlock", "stn": True}
+	cmd.update(params)
+	return enqueue_command(device, cmd)
+
+
+@frappe.whitelist()
+def sync_public_message(device):
+	"""Query the device's idle-screen greeting."""
+	return enqueue_command(device, {"cmd": "getuserprofile", "enrollid": 0})
+
+
+@frappe.whitelist()
+def push_public_message(device, message):
+	"""Set the device's idle-screen public greeting (enrollid 0 = public)."""
+	return enqueue_command(device, {
+		"cmd": "setuserprofile",
+		"enrollid": 0,
+		"profile": message or "",
+	})
+
+
+@frappe.whitelist()
+def clean_logs(device):
+	"""Delete all attendance / access logs on the device. Device-side wipe only."""
+	return enqueue_command(device, {"cmd": "cleanlog"})
+
+
+@frappe.whitelist()
+def clean_users(device):
+	"""Delete all users from the device. Does NOT touch Frappe records."""
+	return enqueue_command(device, {"cmd": "cleanuser"})
+
+
+@frappe.whitelist()
+def init_system(device):
+	"""Factory-wipe the device (users + logs + settings)."""
+	return enqueue_command(device, {"cmd": "initsys"})
+
+
+@frappe.whitelist()
+def send_custom_command(device, cmd_json):
+	"""Advanced: raw JSON command. For technicians only."""
+	try:
+		parsed = json.loads(cmd_json) if isinstance(cmd_json, str) else cmd_json
+	except Exception as e:
+		frappe.throw(f"Invalid JSON: {e}")
+	return enqueue_command(device, parsed)
+
+
+# =============================================================================
+# User-level fleet operations (apply to all assigned devices)
+# =============================================================================
+
+@frappe.whitelist()
+def user_enable(user_name, enabled=1):
+	"""Enable or disable a Bio Device User across every assigned device.
+	enabled: 1 (enable) or 0 (disable)."""
+	user = frappe.get_doc("Bio Device User", user_name)
+	user.enabled = int(enabled)
+	user.save(ignore_permissions=True)
+	queued = []
+	for assignment in user.assigned_devices:
+		enqueue_command(assignment.device, {
+			"cmd": "enableuser",
+			"enrollid": int(user.enrollid),
+			"enflag": int(enabled),
+		})
+		queued.append(assignment.device)
+	return {"queued_on": queued, "enabled": int(enabled)}
 
 
 # =============================================================================

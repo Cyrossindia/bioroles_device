@@ -1,12 +1,39 @@
 // =============================================================================
-// bio_device_user.js  (S2 rewrite -- multi-device, person-centric)
-// -----------------------------------------------------------------------------
-// Devices tab renders assigned_devices directly. No user_name grouping heuristic.
+// bio_device_user.js  (restored Status dropdown + Devices tab)
 // =============================================================================
 
 frappe.ui.form.on("Bio Device User", {
     refresh(frm) {
         if (frm.is_new()) return;
+
+        const call = (method, args, msg) => {
+            frappe.call({
+                method: "bioroles_device.api." + method,
+                args: args,
+                freeze: true,
+                callback: () => {
+                    if (msg) frappe.show_alert({message: __(msg), indicator: "green"}, 5);
+                    frm.reload_doc();
+                },
+            });
+        };
+
+        // ---- Status dropdown: fleet-wide Enable / Disable ----------------
+        frm.add_custom_button(__("Enable (all devices)"), () => {
+            frappe.confirm(
+                __("Enable this user on every assigned device?"),
+                () => call("user_enable", {user_name: frm.doc.name, enabled: 1}, "Enable queued on all devices.")
+            );
+        }, __("Status"));
+
+        frm.add_custom_button(__("Disable (all devices)"), () => {
+            frappe.confirm(
+                __("Suspend this user on every assigned device? They won't be able to authenticate anywhere until re-enabled."),
+                () => call("user_enable", {user_name: frm.doc.name, enabled: 0}, "Disable queued on all devices.")
+            );
+        }, __("Status"));
+
+        // ---- Devices tab -------------------------------------------------
         render_devices_tab(frm);
     },
 });
@@ -22,7 +49,6 @@ function render_devices_tab(frm) {
         callback: (r) => {
             const rows = r.message || [];
             const count = rows.length;
-
             let html = `
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px">
                     <div style="font-size:13px">
@@ -38,7 +64,7 @@ function render_devices_tab(frm) {
 
             if (count === 0) {
                 html += `<div style="padding:20px;text-align:center" class="text-muted">
-                    Not assigned to any device yet. Click <b>+ Add to Device</b>.
+                    Not assigned to any device. Click <b>+ Add to Device</b>.
                 </div>`;
             } else {
                 html += `
@@ -49,17 +75,16 @@ function render_devices_tab(frm) {
                             <th>Status</th>
                             <th>Last Pushed</th>
                             <th>Error</th>
-                        </tr></thead>
-                        <tbody>`;
+                        </tr></thead><tbody>`;
                 rows.forEach(row => {
-                    const deviceLink = `/app/bio-device/${encodeURIComponent(row.device)}`;
-                    const statusClass = row.status === "Enrolled" ? "text-success"
-                                      : row.status === "Failed"   ? "text-danger"
-                                      : "text-muted";
+                    const dLink = `/app/bio-device/${encodeURIComponent(row.device)}`;
+                    const cls = row.status === "Enrolled" ? "text-success"
+                             : row.status === "Failed"   ? "text-danger"
+                             : "text-muted";
                     html += `<tr>
                         <td><input type="checkbox" class="bdu-row" data-device="${frappe.utils.escape_html(row.device)}"></td>
-                        <td><a href="${deviceLink}">${frappe.utils.escape_html(row.device)}</a></td>
-                        <td class="${statusClass}">${frappe.utils.escape_html(row.status || "")}</td>
+                        <td><a href="${dLink}">${frappe.utils.escape_html(row.device)}</a></td>
+                        <td class="${cls}">${frappe.utils.escape_html(row.status || "")}</td>
                         <td>${row.pushed_at ? frappe.datetime.str_to_user(row.pushed_at) : "-"}</td>
                         <td>${frappe.utils.escape_html(row.last_error || "")}</td>
                     </tr>`;
@@ -75,9 +100,7 @@ function render_devices_tab(frm) {
                 target.$wrapper.find(".bdu-row").prop("checked", this.checked);
             });
             target.$wrapper.find("#bdu-remove").on("click", function () {
-                const selected = target.$wrapper.find(".bdu-row:checked").map(function () {
-                    return $(this).data("device");
-                }).get();
+                const selected = target.$wrapper.find(".bdu-row:checked").map(function () { return $(this).data("device"); }).get();
                 if (!selected.length) { frappe.msgprint(__("Select at least one device.")); return; }
                 frappe.confirm(
                     __("Remove this user from {0} device(s)?", [selected.length]),
@@ -86,14 +109,7 @@ function render_devices_tab(frm) {
                             method: "bioroles_device.api.unassign_user_from_devices",
                             args: { user_name: frm.doc.name, devices: JSON.stringify(selected) },
                             freeze: true,
-                            callback: (r) => {
-                                const res = r.message || {};
-                                frappe.show_alert({
-                                    message: __("Removed from {0} device(s)", [(res.removed||[]).length]),
-                                    indicator: "green",
-                                }, 5);
-                                frm.reload_doc();
-                            },
+                            callback: () => { frm.reload_doc(); },
                         });
                     }
                 );
@@ -118,34 +134,18 @@ function open_add_to_device_dialog(frm) {
                 fields: [{ fieldname: "picker_html", fieldtype: "HTML" }],
                 primary_action_label: __("Add Selected"),
                 primary_action: () => {
-                    const selected = d.$wrapper.find(".bdu-pick:checked").map(function () {
-                        return $(this).data("device");
-                    }).get();
+                    const selected = d.$wrapper.find(".bdu-pick:checked").map(function () { return $(this).data("device"); }).get();
                     if (!selected.length) { frappe.msgprint(__("Select at least one device.")); return; }
                     frappe.call({
                         method: "bioroles_device.api.assign_user_to_devices",
                         args: { user_name: frm.doc.name, devices: JSON.stringify(selected) },
                         freeze: true,
-                        callback: (r) => {
-                            const res = r.message || {};
-                            frappe.show_alert({
-                                message: __("Added to {0} device(s)", [(res.added||[]).length]),
-                                indicator: "green",
-                            }, 5);
-                            d.hide();
-                            frm.reload_doc();
-                        },
+                        callback: () => { d.hide(); frm.reload_doc(); },
                     });
                 },
             });
-
             let picker = `<table class="table table-bordered table-condensed" style="font-size:13px">
-                <thead><tr>
-                    <th style="width:30px"><input type="checkbox" id="bdu-pick-all"></th>
-                    <th>Device</th>
-                    <th>Model</th>
-                    <th>Status</th>
-                </tr></thead><tbody>`;
+                <thead><tr><th style="width:30px"><input type="checkbox" id="bdu-pick-all"></th><th>Device</th><th>Model</th><th>Status</th></tr></thead><tbody>`;
             devices.forEach(dev => {
                 picker += `<tr>
                     <td><input type="checkbox" class="bdu-pick" data-device="${frappe.utils.escape_html(dev.name)}"></td>
