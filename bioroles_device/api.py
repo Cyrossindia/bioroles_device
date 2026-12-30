@@ -245,6 +245,10 @@ def ingest_user(**kwargs):
 			user = frappe.get_doc({
 				"doctype": "Bio Device User",
 				"enrollid": int(enrollid),
+				# user_key kept as a defensive fallback in case the deployed schema
+				# still uses `autoname: field:user_key`. On the new format autoname
+				# it is ignored.
+				"user_key": f"BDU-{int(enrollid)}",
 				"user_name": data.get("name") or "",
 				"admin": "0 - Normal",
 				"enabled": 1,
