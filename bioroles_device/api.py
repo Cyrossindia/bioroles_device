@@ -187,20 +187,43 @@ def register(**kwargs):
 	if not isinstance(devinfo, dict):
 		devinfo = {}
 	# Translate 'modelname' key the device uses to 'model_name' field on the DocType.
-	# Everything else maps straight through.
+	# Face/palm capacity & usage names are speculative -- populated when the firmware
+	# actually sends them; otherwise they stay blank.
 	fields = {}
 	for src in (
-		"modelname", "usersize", "fpsize", "cardsize", "pwdsize", "logsize",
+		"modelname",
+		"usersize", "fpsize", "cardsize", "pwdsize", "logsize",
+		"facesize", "palmsize", "photosize",
 		"useduser", "usedfp", "usedcard", "usedpwd", "usedlog", "usednewlog",
+		"usedface", "usedpalm", "usedphoto",
 		"fpalgo", "firmware", "mac",
 	):
 		if src in devinfo:
 			target = "model_name" if src == "modelname" else src
 			fields[target] = devinfo[src]
-	# cpusn sits at the top level of the reg payload, not inside devinfo.
+	# cpusn + live_ip sit at the top level of the reg payload, not inside devinfo.
 	if data.get("cpusn") is not None:
 		fields["cpusn"] = data.get("cpusn")
+	if data.get("live_ip"):
+		fields["live_ip"] = data.get("live_ip")
 	doc = _get_or_create_device(sn, fields)
+	# Auto-queue a getdevinfo on every real reg (not heartbeat) so biometric settings
+	# and config fields stay fresh whenever the device reconnects or reboots.
+	# Heartbeats call register with just {sn, live_ip}; skip those to avoid spam.
+	try:
+		has_real_data = bool(devinfo) or data.get("cpusn") is not None
+		if has_real_data:
+			# Don't queue if there's already a pending getdevinfo for this device.
+			exists = frappe.db.exists("Bio Device Command Queue", {
+				"device": sn,
+				"status": "Pending",
+				"cmd_json": ["like", "%getdevinfo%"],
+			})
+			if not exists:
+				enqueue_command(sn, {"cmd": "getdevinfo", "stn": True})
+	except Exception:
+		# Never let auto-queue break the register response.
+		frappe.log_error(frappe.get_traceback(), "register: auto-queue getdevinfo failed")
 	return {
 		"cloudtime": _now().strftime("%Y-%m-%d %H:%M:%S"),
 		"nosenduser": bool(getattr(doc, "no_send_user", 0)),
@@ -406,6 +429,24 @@ def _parse_getdevinfo(sn, data):
 				pass
 	if "sleep" in data and hasattr(doc, "sleep_mode"):
 		doc.sleep_mode = bool(data["sleep"])
+	# Biometric settings (face, fingerprint, palm) -- writes only if the field exists
+	for src, target in [
+		("fcmatch_level", "face_match_level"),
+		("face_double_check", "face_double_check"),
+		("live_detect", "live_detect"),
+		("mask_treshold", "mask_threshold"),
+		("identify_distance", "identify_distance"),
+		("fpmatch_level", "fp_match_level"),
+		("fps_peruser", "fps_per_user"),
+		("enable_palm", "palm_enabled"),
+		("palm_vein_level", "palm_vein_level"),
+		("palm_det_level", "palm_det_level"),
+	]:
+		if src in data and hasattr(doc, target):
+			try:
+				doc.set(target, data[src])
+			except Exception:
+				pass
 	# Network config: LAN / WLAN / Server. Convert uint32 to dotted IP.
 	network_map = [
 		# LAN

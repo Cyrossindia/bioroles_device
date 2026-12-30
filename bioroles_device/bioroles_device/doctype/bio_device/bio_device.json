@@ -83,6 +83,24 @@
    "label": "Log Capacity"
   },
   {
+   "fieldname": "facesize",
+   "fieldtype": "Int",
+   "label": "Face Capacity",
+   "read_only": 1
+  },
+  {
+   "fieldname": "palmsize",
+   "fieldtype": "Int",
+   "label": "Palm Capacity",
+   "read_only": 1
+  },
+  {
+   "fieldname": "photosize",
+   "fieldtype": "Int",
+   "label": "Photo Capacity",
+   "read_only": 1
+  },
+  {
    "fieldname": "section_usage",
    "fieldtype": "Section Break",
    "label": "Usage (from last reg)",
@@ -121,6 +139,24 @@
    "fieldname": "usednewlog",
    "fieldtype": "Int",
    "label": "Unsynced Logs"
+  },
+  {
+   "fieldname": "usedface",
+   "fieldtype": "Int",
+   "label": "Used Faces",
+   "read_only": 1
+  },
+  {
+   "fieldname": "usedpalm",
+   "fieldtype": "Int",
+   "label": "Used Palms",
+   "read_only": 1
+  },
+  {
+   "fieldname": "usedphoto",
+   "fieldtype": "Int",
+   "label": "Used Photos",
+   "read_only": 1
   },
   {
    "fieldname": "section_status",
@@ -164,6 +200,66 @@
    "label": "Owning Bridge Host"
   },
   {
+   "fieldname": "section_biometric",
+   "fieldtype": "Section Break",
+   "label": "Biometric Settings",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "face_match_level",
+   "fieldtype": "Int",
+   "label": "Face Match Level"
+  },
+  {
+   "fieldname": "face_double_check",
+   "fieldtype": "Check",
+   "label": "Face Double Check"
+  },
+  {
+   "fieldname": "live_detect",
+   "fieldtype": "Check",
+   "label": "Liveness Detection"
+  },
+  {
+   "fieldname": "mask_threshold",
+   "fieldtype": "Int",
+   "label": "Mask Threshold"
+  },
+  {
+   "fieldname": "column_break_bio",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "identify_distance",
+   "fieldtype": "Int",
+   "label": "Identify Distance"
+  },
+  {
+   "fieldname": "fp_match_level",
+   "fieldtype": "Int",
+   "label": "Fingerprint Match Level"
+  },
+  {
+   "fieldname": "fps_per_user",
+   "fieldtype": "Int",
+   "label": "Fingerprints Per User"
+  },
+  {
+   "fieldname": "palm_enabled",
+   "fieldtype": "Check",
+   "label": "Palm Recognition Enabled"
+  },
+  {
+   "fieldname": "palm_vein_level",
+   "fieldtype": "Int",
+   "label": "Palm Vein Level"
+  },
+  {
+   "fieldname": "palm_det_level",
+   "fieldtype": "Int",
+   "label": "Palm Detection Level"
+  },
+  {
    "fieldname": "enrolled_users_tab",
    "fieldtype": "Tab Break",
    "label": "Users"
@@ -179,9 +275,22 @@
    "label": "Network"
   },
   {
+   "fieldname": "section_live",
+   "fieldtype": "Section Break",
+   "label": "Live Info"
+  },
+  {
+   "fieldname": "live_ip",
+   "fieldtype": "Data",
+   "label": "Live IP (from bridge connection)",
+   "read_only": 1,
+   "description": "The actual source IP the device is using RIGHT NOW to reach the bridge. Updated on every reconnect/heartbeat."
+  },
+  {
    "fieldname": "section_lan",
    "fieldtype": "Section Break",
-   "label": "LAN (Ethernet)"
+   "label": "LAN (Ethernet)",
+   "collapsible": 1
   },
   {
    "fieldname": "lan_ip",
@@ -309,5 +418,5 @@
    "export": 1
   }
  ],
- "modified": "2026-12-30 18:58:00"
+ "modified": "2026-12-30 21:00:00"
 }
