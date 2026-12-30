@@ -35,6 +35,17 @@ frappe.ui.form.on("Bio Device", {
 		frm.add_custom_button(__("Access Config"), () => _call("sync_devlock", { device: sn }), __("Sync From Device"));
 		frm.add_custom_button(__("Public Message"), () => _call("sync_public_message", { device: sn }), __("Sync From Device"));
 		frm.add_custom_button(__("Sync Time"), () => _call("sync_device_time", { device: sn }), __("Sync From Device"));
+		frm.add_custom_button(__("Pull All Users"), () => {
+			frappe.confirm(
+				__("Ask {0} to dump every enrolled user back to Frappe? May take a minute for devices with many users.", [sn]),
+				() => _call("pull_all_users", { device: sn }, () => {
+					frappe.show_alert({
+						message: __("Queued. Users and credentials will appear as the device replies. Refresh in 30-60 seconds."),
+						indicator: "blue",
+					});
+				})
+			);
+		}, __("Sync From Device"));
 
 		// ----- Push To Device -----
 		frm.add_custom_button(__("Device Settings"), () => _push_devinfo_dialog(frm), __("Push To Device"));

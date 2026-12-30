@@ -1280,3 +1280,103 @@ def bulk_enroll_users(device, employees, action="metadata"):
 			frappe.log_error(frappe.get_traceback(), f"bulk_enroll_users failed for {emp}")
 
 	return {"created": created, "skipped": skipped, "errors": errors}
+
+
+# =============================================================================
+# Pull All Users From Device (getuserlist / getalluserid protocol flow)
+# =============================================================================
+
+@frappe.whitelist()
+def pull_all_users(device):
+	"""Queue a getuserlist command: device dumps every enrolled user back to us.
+	
+	Protocol varies by firmware — some reply once with the full list, others paginate.
+	Our _parse_getuserlist handles both: upserts each record and if the reply indicates
+	more pages (via `from`/`to`/`count` or a continuation flag), queues the next page.
+	
+	After each user record is upserted, we also queue a getuserinfo for that
+	(enrollid, backupnum) to fetch the actual credential template/record.
+	"""
+	# stn=True on the first call tells the device to start from the beginning.
+	return enqueue_command(device, {"cmd": "getuserlist", "stn": True})
+
+
+def _parse_getuserlist(sn, data):
+	"""Parse getuserlist reply from device. Each record carries enrollid, backupnum,
+	admin, name. We upsert the Bio Device User, ensure assignment, and queue a
+	getuserinfo for the credential data.
+	"""
+	if not sn or not data.get("result", True):
+		return
+
+	records = data.get("record") or data.get("records") or []
+	if isinstance(records, dict):
+		records = [records]
+
+	for rec in records:
+		try:
+			enrollid = rec.get("enrollid")
+			if enrollid is None:
+				continue
+			backupnum = rec.get("backupnum")
+			rec_name = rec.get("name") or ""
+			rec_admin = rec.get("admin", 0)
+
+			user = _find_user_by_enrollid(enrollid)
+			if not user:
+				try:
+					user = frappe.get_doc({
+						"doctype": "Bio Device User",
+						"enrollid": int(enrollid),
+						"user_key": f"BDU-{int(enrollid)}",
+						"user_name": rec_name,
+						"admin": f"{int(rec_admin)} - Normal" if int(rec_admin) == 0 else f"{int(rec_admin)} - Admin",
+						"enabled": 1,
+					})
+					user.insert(ignore_permissions=True)
+				except Exception:
+					user = _find_user_by_enrollid(enrollid)
+					if not user:
+						continue
+
+			# Update display name if we have one and user didn't
+			if rec_name and not user.user_name:
+				user.user_name = rec_name
+
+			# Ensure this device is in the user's assigned_devices
+			_ensure_assignment(user, sn, status="Enrolled")
+
+			try:
+				user.save(ignore_permissions=True)
+			except Exception:
+				frappe.log_error(frappe.get_traceback(), "_parse_getuserlist: user.save failed")
+
+			# Queue a getuserinfo for this (enrollid, backupnum) to pull the credential
+			if backupnum is not None:
+				try:
+					enqueue_command(sn, {
+						"cmd": "getuserinfo",
+						"enrollid": int(enrollid),
+						"backupnum": int(backupnum),
+					})
+				except Exception:
+					pass
+		except Exception:
+			frappe.log_error(frappe.get_traceback(), f"_parse_getuserlist: record {rec!r} failed")
+
+	# Pagination: some firmware sends a chunk, then expects us to ask for the next.
+	# Signals vary: `from`/`to`/`count` fields, or a `stn` flag.
+	try:
+		frm = data.get("from")
+		to = data.get("to")
+		count = data.get("count")
+		# Heuristic: if the reply says we got records M..N of total T, and N < T-1, ask for more
+		if frm is not None and to is not None and count is not None:
+			if int(to) + 1 < int(count):
+				enqueue_command(sn, {"cmd": "getuserlist", "stn": False, "start": int(to) + 1})
+	except Exception:
+		pass
+
+
+# Register the parser in the dispatcher
+REPLY_PARSERS["getuserlist"] = _parse_getuserlist
