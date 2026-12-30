@@ -36,11 +36,15 @@ BACKUPNUM_TYPE = {
 	**{i: "Face" for i in range(20, 28)},
 	**{i: "Palm" for i in range(30, 38)},
 	50: "Photo",
-	**{i: "Palm" for i in range(30, 38)},
-	50: "Photo",
 }
 
-MODE_MAP = {0: "0 - Fingerprint", 1: "1 - Card", 2: "2 - Password"}
+MODE_MAP = {
+	0: "0 - Fingerprint",
+	1: "1 - Card",
+	2: "2 - Password",
+	3: "3 - Face",
+	4: "4 - Palm",
+}
 
 
 def _payload(data):
