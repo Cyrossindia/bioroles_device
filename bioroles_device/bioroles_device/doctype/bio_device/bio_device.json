@@ -85,7 +85,8 @@
   {
    "fieldname": "section_usage",
    "fieldtype": "Section Break",
-   "label": "Usage (from last reg)"
+   "label": "Usage (from last reg)",
+   "collapsible": 1
   },
   {
    "fieldname": "useduser",
@@ -124,7 +125,8 @@
   {
    "fieldname": "section_status",
    "fieldtype": "Section Break",
-   "label": "Status"
+   "label": "Status",
+   "collapsible": 1
   },
   {
    "fieldname": "no_send_user",
@@ -218,7 +220,8 @@
   {
    "fieldname": "section_wlan",
    "fieldtype": "Section Break",
-   "label": "WLAN (Wi-Fi)"
+   "label": "WLAN (Wi-Fi)",
+   "collapsible": 1
   },
   {
    "fieldname": "wlan_enabled",
@@ -269,7 +272,8 @@
   {
    "fieldname": "section_server",
    "fieldtype": "Section Break",
-   "label": "Server (what the device connects to)"
+   "label": "Server (what the device connects to)",
+   "collapsible": 1
   },
   {
    "fieldname": "server_hostname",
@@ -305,5 +309,5 @@
    "export": 1
   }
  ],
- "modified": "2026-12-30 16:35:00"
+ "modified": "2026-12-30 18:58:00"
 }

@@ -101,8 +101,94 @@ frappe.ui.form.on("Bio Device User", {
 
 		// ----- Devices tab -----
 		frm.add_custom_button(__("Add to Another Device"), () => _add_to_device_dialog(frm), __("Devices"));
+		frm.add_custom_button(__("Refresh"), () => _render_assigned_devices(frm), __("Devices"));
+
+		_render_assigned_devices(frm);
 	},
 });
+
+// ---------------------------------------------------------------------------
+// Devices tab -- render assigned_devices as checkbox table with bulk remove
+// ---------------------------------------------------------------------------
+
+function _render_assigned_devices(frm) {
+	const wrapper = frm.fields_dict.devices_html;
+	if (!wrapper) return;
+	const rows = frm.doc.assigned_devices || [];
+
+	const topBar = `
+		<div style="display:flex;gap:8px;margin-bottom:8px;">
+			<button class="btn btn-sm btn-primary" id="bdu-dev-add-top">${__("+ Add to Device")}</button>
+			<button class="btn btn-sm btn-default" id="bdu-dev-refresh-top">${__("Refresh")}</button>
+		</div>`;
+
+	if (!rows.length) {
+		wrapper.$wrapper.html(`
+			${topBar}
+			<div class="text-muted" style="padding:1rem;border:1px dashed var(--border-color);border-radius:4px;">
+				${__("This user is not on any device yet. Use 'Add to Device' to assign one.")}
+			</div>
+		`);
+		wrapper.$wrapper.find("#bdu-dev-add-top").on("click", () => _add_to_device_dialog(frm));
+		wrapper.$wrapper.find("#bdu-dev-refresh-top").on("click", () => _render_assigned_devices(frm));
+		return;
+	}
+
+	const trs = rows.map((r) => `
+		<tr>
+			<td style="padding:6px 10px;width:36px;">
+				<input type="checkbox" class="bdu-dev-check" value="${frappe.utils.escape_html(r.device || '')}" />
+			</td>
+			<td style="padding:6px 10px;">${frappe.utils.escape_html(r.device || "")}</td>
+			<td style="padding:6px 10px;">${frappe.utils.escape_html(r.status || "")}</td>
+			<td style="padding:6px 10px;">${r.pushed_at ? frappe.datetime.str_to_user(r.pushed_at) : ""}</td>
+			<td style="padding:6px 10px;">
+				<a class="btn btn-xs btn-default" href="/app/bio-device/${encodeURIComponent(r.device || '')}">${__("Open")}</a>
+			</td>
+		</tr>
+	`).join("");
+
+	wrapper.$wrapper.html(`
+		${topBar}
+		<table class="table table-bordered" style="margin-top:0.5rem;margin-bottom:0.5rem;">
+			<thead><tr>
+				<th style="width:36px;"><input type="checkbox" id="bdu-dev-check-all" /></th>
+				<th>${__("Device")}</th><th>${__("Status")}</th><th>${__("Pushed At")}</th><th>${__("Actions")}</th>
+			</tr></thead>
+			<tbody>${trs}</tbody>
+		</table>
+		<div style="display:flex;gap:8px;">
+			<button class="btn btn-sm btn-danger" id="bdu-dev-remove-selected">${__("Remove Selected")}</button>
+			<span class="text-muted" style="align-self:center;font-size:0.85em;">${__("Tick rows then click Remove Selected to unassign from those devices.")}</span>
+		</div>
+	`);
+
+	wrapper.$wrapper.find("#bdu-dev-add-top").on("click", () => _add_to_device_dialog(frm));
+	wrapper.$wrapper.find("#bdu-dev-refresh-top").on("click", () => _render_assigned_devices(frm));
+	wrapper.$wrapper.find("#bdu-dev-check-all").on("change", function () {
+		wrapper.$wrapper.find(".bdu-dev-check").prop("checked", this.checked);
+	});
+	wrapper.$wrapper.find("#bdu-dev-remove-selected").on("click", () => {
+		const picked = [];
+		wrapper.$wrapper.find(".bdu-dev-check:checked").each(function () { picked.push($(this).val()); });
+		if (!picked.length) { frappe.msgprint(__("Tick at least one device to remove.")); return; }
+		frappe.confirm(
+			__("Unassign user from {0} device(s)?", [picked.length]),
+			() => {
+				frappe.call({
+					method: "bioroles_device.api.unassign_user_from_devices",
+					args: { user_name: frm.doc.name, devices: JSON.stringify(picked) },
+					callback: (r2) => {
+						if (!r2.exc) {
+							frappe.show_alert({ message: __("Queued unassign for {0} device(s)", [picked.length]), indicator: "orange" });
+							frm.reload_doc();
+						}
+					},
+				});
+			}
+		);
+	});
+}
 
 // ---------------------------------------------------------------------------
 // Credential helpers

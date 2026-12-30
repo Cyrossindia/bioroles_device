@@ -137,44 +137,75 @@ function _render_enrolled_users(frm) {
 		args: { device: frm.doc.name },
 		callback: (r) => {
 			const rows = r.message || [];
+			// Top-of-table action bar: Add + Refresh
+			const topBar = `
+				<div style="display:flex;gap:8px;margin-bottom:8px;">
+					<button class="btn btn-sm btn-primary" id="bdu-add-top">${__("+ Add Users")}</button>
+					<button class="btn btn-sm btn-default" id="bdu-refresh-top">${__("Refresh")}</button>
+				</div>`;
 			if (!rows.length) {
-				wrapper.$wrapper.html(`<div class="text-muted" style="padding:1rem;">${__("No users enrolled on this device yet. Use 'Add Users' to enroll some.")}</div>`);
+				wrapper.$wrapper.html(`
+					${topBar}
+					<div class="text-muted" style="padding:1rem;border:1px dashed var(--border-color);border-radius:4px;">
+						${__("No users enrolled on this device yet. Use 'Add Users' to enroll some.")}
+					</div>
+				`);
+				wrapper.$wrapper.find("#bdu-add-top").on("click", () => _add_users_dialog(frm));
+				wrapper.$wrapper.find("#bdu-refresh-top").on("click", () => _render_enrolled_users(frm));
 				return;
 			}
 			const trs = rows.map((u) => `
 				<tr>
+					<td style="padding:6px 10px;width:36px;">
+						<input type="checkbox" class="bdu-row-check" value="${frappe.utils.escape_html(u.name)}" />
+					</td>
 					<td style="padding:6px 10px;">${frappe.utils.escape_html(String(u.enrollid || ""))}</td>
 					<td style="padding:6px 10px;">${frappe.utils.escape_html(u.user_name || "")}</td>
 					<td style="padding:6px 10px;">${frappe.utils.escape_html(u.employee || "")}</td>
 					<td style="padding:6px 10px;">${u.enabled ? __("Enabled") : __("Disabled")}</td>
 					<td style="padding:6px 10px;">
 						<a class="btn btn-xs btn-default" href="/app/bio-device-user/${encodeURIComponent(u.name)}">${__("Open")}</a>
-						<button class="btn btn-xs btn-danger" data-user="${frappe.utils.escape_html(u.name)}">${__("Remove")}</button>
 					</td>
 				</tr>
 			`).join("");
 			wrapper.$wrapper.html(`
-				<table class="table table-bordered" style="margin-top:0.5rem;">
+				${topBar}
+				<table class="table table-bordered" style="margin-top:0.5rem;margin-bottom:0.5rem;">
 					<thead><tr>
+						<th style="width:36px;"><input type="checkbox" id="bdu-check-all" /></th>
 						<th>${__("Enrollid")}</th><th>${__("Name")}</th><th>${__("Employee")}</th><th>${__("Status")}</th><th>${__("Actions")}</th>
 					</tr></thead>
 					<tbody>${trs}</tbody>
 				</table>
+				<div style="display:flex;gap:8px;">
+					<button class="btn btn-sm btn-danger" id="bdu-remove-selected">${__("Remove Selected")}</button>
+					<span class="text-muted" style="align-self:center;font-size:0.85em;">${__("Tick rows then click Remove Selected to deassign from this device.")}</span>
+				</div>
 			`);
-			wrapper.$wrapper.find("button[data-user]").on("click", function () {
-				const user_name = $(this).data("user");
-				frappe.confirm(__("Remove this user from {0}?", [frm.doc.name]), () => {
-					frappe.call({
-						method: "bioroles_device.api.remove_users_from_device",
-						args: { device: frm.doc.name, users: JSON.stringify([user_name]) },
-						callback: (r2) => {
-							if (!r2.exc) {
-								frappe.show_alert({ message: __("Queued remove"), indicator: "orange" });
-								_render_enrolled_users(frm);
-							}
-						},
-					});
-				});
+			wrapper.$wrapper.find("#bdu-add-top").on("click", () => _add_users_dialog(frm));
+			wrapper.$wrapper.find("#bdu-refresh-top").on("click", () => _render_enrolled_users(frm));
+			wrapper.$wrapper.find("#bdu-check-all").on("change", function () {
+				wrapper.$wrapper.find(".bdu-row-check").prop("checked", this.checked);
+			});
+			wrapper.$wrapper.find("#bdu-remove-selected").on("click", () => {
+				const picked = [];
+				wrapper.$wrapper.find(".bdu-row-check:checked").each(function () { picked.push($(this).val()); });
+				if (!picked.length) { frappe.msgprint(__("Tick at least one user to remove.")); return; }
+				frappe.confirm(
+					__("Remove {0} user(s) from {1}?", [picked.length, frm.doc.name]),
+					() => {
+						frappe.call({
+							method: "bioroles_device.api.remove_users_from_device",
+							args: { device: frm.doc.name, users: JSON.stringify(picked) },
+							callback: (r2) => {
+								if (!r2.exc) {
+									frappe.show_alert({ message: __("Queued remove for {0} user(s)", [picked.length]), indicator: "orange" });
+									_render_enrolled_users(frm);
+								}
+							},
+						});
+					}
+				);
 			});
 		},
 	});
