@@ -1,165 +1,267 @@
-// =============================================================================
-// bio_device_user.js  (restored Status dropdown + Devices tab)
-// =============================================================================
+// Bio Device User form script — person-centric (enrollid = unique identifier)
+// Per-user operation menus restored from main branch:
+//   Sync From Device: User Name, Credential, Access Schedule, Profile Note
+//   Push To Device:   Credential, Access Schedule, Profile Note
+//   Status:           Enable User, Disable User
+//   Advanced:         Trigger Remote Enrollment, Delete Credential, Delete Access Schedule
+// Devices tab: list of assigned_devices with Add / Remove actions
 
-frappe.ui.form.on("Bio Device User", {
-    refresh(frm) {
-        if (frm.is_new()) return;
-
-        const call = (method, args, msg) => {
-            frappe.call({
-                method: "bioroles_device.api." + method,
-                args: args,
-                freeze: true,
-                callback: () => {
-                    if (msg) frappe.show_alert({message: __(msg), indicator: "green"}, 5);
-                    frm.reload_doc();
-                },
-            });
-        };
-
-        // ---- Status dropdown: fleet-wide Enable / Disable ----------------
-        frm.add_custom_button(__("Enable (all devices)"), () => {
-            frappe.confirm(
-                __("Enable this user on every assigned device?"),
-                () => call("user_enable", {user_name: frm.doc.name, enabled: 1}, "Enable queued on all devices.")
-            );
-        }, __("Status"));
-
-        frm.add_custom_button(__("Disable (all devices)"), () => {
-            frappe.confirm(
-                __("Suspend this user on every assigned device? They won't be able to authenticate anywhere until re-enabled."),
-                () => call("user_enable", {user_name: frm.doc.name, enabled: 0}, "Disable queued on all devices.")
-            );
-        }, __("Status"));
-
-        // ---- Devices tab -------------------------------------------------
-        render_devices_tab(frm);
-    },
-});
-
-function render_devices_tab(frm) {
-    const target = frm.fields_dict.devices_html;
-    if (!target) return;
-    target.$wrapper.html(`<p class="text-muted" style="padding:12px">Loadingâ€¦</p>`);
-
-    frappe.call({
-        method: "bioroles_device.api.get_user_devices",
-        args: { user_name: frm.doc.name },
-        callback: (r) => {
-            const rows = r.message || [];
-            const count = rows.length;
-            let html = `
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px">
-                    <div style="font-size:13px">
-                        <b>${frappe.utils.escape_html(frm.doc.user_name || "(unnamed)")}</b>
-                        (enroll ID <b>${frm.doc.enrollid}</b>)
-                        is on <b>${count}</b> device${count === 1 ? "" : "s"}
-                    </div>
-                    <div style="display:flex; gap:6px">
-                        <button class="btn btn-sm btn-default" id="bdu-refresh">Refresh list</button>
-                        <button class="btn btn-sm btn-primary" id="bdu-add">+ Add to Device</button>
-                    </div>
-                </div>`;
-
-            if (count === 0) {
-                html += `<div style="padding:20px;text-align:center" class="text-muted">
-                    Not assigned to any device. Click <b>+ Add to Device</b>.
-                </div>`;
-            } else {
-                html += `
-                    <table class="table table-bordered table-condensed" style="font-size:13px">
-                        <thead><tr>
-                            <th style="width:30px"><input type="checkbox" id="bdu-select-all"></th>
-                            <th>Device</th>
-                            <th>Status</th>
-                            <th>Last Pushed</th>
-                            <th>Error</th>
-                        </tr></thead><tbody>`;
-                rows.forEach(row => {
-                    const dLink = `/app/bio-device/${encodeURIComponent(row.device)}`;
-                    const cls = row.status === "Enrolled" ? "text-success"
-                             : row.status === "Failed"   ? "text-danger"
-                             : "text-muted";
-                    html += `<tr>
-                        <td><input type="checkbox" class="bdu-row" data-device="${frappe.utils.escape_html(row.device)}"></td>
-                        <td><a href="${dLink}">${frappe.utils.escape_html(row.device)}</a></td>
-                        <td class="${cls}">${frappe.utils.escape_html(row.status || "")}</td>
-                        <td>${row.pushed_at ? frappe.datetime.str_to_user(row.pushed_at) : "-"}</td>
-                        <td>${frappe.utils.escape_html(row.last_error || "")}</td>
-                    </tr>`;
-                });
-                html += `</tbody></table>
-                    <button class="btn btn-sm btn-danger" id="bdu-remove" style="margin-top:8px">Remove from selected device(s)</button>`;
-            }
-            target.$wrapper.html(html);
-
-            target.$wrapper.find("#bdu-refresh").on("click", () => render_devices_tab(frm));
-            target.$wrapper.find("#bdu-add").on("click", () => open_add_to_device_dialog(frm));
-            target.$wrapper.find("#bdu-select-all").on("change", function () {
-                target.$wrapper.find(".bdu-row").prop("checked", this.checked);
-            });
-            target.$wrapper.find("#bdu-remove").on("click", function () {
-                const selected = target.$wrapper.find(".bdu-row:checked").map(function () { return $(this).data("device"); }).get();
-                if (!selected.length) { frappe.msgprint(__("Select at least one device.")); return; }
-                frappe.confirm(
-                    __("Remove this user from {0} device(s)?", [selected.length]),
-                    () => {
-                        frappe.call({
-                            method: "bioroles_device.api.unassign_user_from_devices",
-                            args: { user_name: frm.doc.name, devices: JSON.stringify(selected) },
-                            freeze: true,
-                            callback: () => { frm.reload_doc(); },
-                        });
-                    }
-                );
-            });
-        },
-    });
+function _bdu_call(method, args, callback) {
+	frappe.call({
+		method: "bioroles_device.api." + method,
+		args: args || {},
+		callback(r) {
+			if (!r.exc) {
+				frappe.show_alert({ message: __("Queued"), indicator: "green" });
+				if (callback) callback(r);
+			}
+		},
+	});
 }
 
-function open_add_to_device_dialog(frm) {
-    frappe.call({
-        method: "bioroles_device.api.get_devices_user_not_on",
-        args: { user_name: frm.doc.name },
-        callback: (r) => {
-            const devices = r.message || [];
-            if (!devices.length) {
-                frappe.msgprint(__("Already on every device."));
-                return;
-            }
-            const d = new frappe.ui.Dialog({
-                title: __("Add to Devices"),
-                size: "large",
-                fields: [{ fieldname: "picker_html", fieldtype: "HTML" }],
-                primary_action_label: __("Add Selected"),
-                primary_action: () => {
-                    const selected = d.$wrapper.find(".bdu-pick:checked").map(function () { return $(this).data("device"); }).get();
-                    if (!selected.length) { frappe.msgprint(__("Select at least one device.")); return; }
-                    frappe.call({
-                        method: "bioroles_device.api.assign_user_to_devices",
-                        args: { user_name: frm.doc.name, devices: JSON.stringify(selected) },
-                        freeze: true,
-                        callback: () => { d.hide(); frm.reload_doc(); },
-                    });
-                },
-            });
-            let picker = `<table class="table table-bordered table-condensed" style="font-size:13px">
-                <thead><tr><th style="width:30px"><input type="checkbox" id="bdu-pick-all"></th><th>Device</th><th>Model</th><th>Status</th></tr></thead><tbody>`;
-            devices.forEach(dev => {
-                picker += `<tr>
-                    <td><input type="checkbox" class="bdu-pick" data-device="${frappe.utils.escape_html(dev.name)}"></td>
-                    <td>${frappe.utils.escape_html(dev.name)}</td>
-                    <td>${frappe.utils.escape_html(dev.model_name || "")}</td>
-                    <td>${frappe.utils.escape_html(dev.status || "")}</td>
-                </tr>`;
-            });
-            picker += `</tbody></table>`;
-            d.fields_dict.picker_html.$wrapper.html(picker);
-            d.$wrapper.find("#bdu-pick-all").on("change", function () {
-                d.$wrapper.find(".bdu-pick").prop("checked", this.checked);
-            });
-            d.show();
-        },
-    });
+function _pick_device_dialog(frm, title, onPick) {
+	const devices = (frm.doc.assigned_devices || []).map((r) => r.device).filter(Boolean);
+	if (!devices.length) {
+		frappe.msgprint(__("This user is not assigned to any device yet. Add one in the Devices tab first."));
+		return;
+	}
+	if (devices.length === 1) { onPick(devices[0]); return; }
+	const d = new frappe.ui.Dialog({
+		title: __(title),
+		fields: [
+			{ fieldname: "device", fieldtype: "Select", label: __("Device"), options: devices.join("\n"), reqd: 1, default: devices[0] },
+		],
+		primary_action_label: __("Go"),
+		primary_action(values) { d.hide(); onPick(values.device); },
+	});
+	d.show();
+}
+
+frappe.ui.form.on("Bio Device User", {
+	refresh(frm) {
+		if (frm.is_new()) return;
+		const enrollid = frm.doc.enrollid;
+
+		// ----- Sync From Device -----
+		frm.add_custom_button(__("User Name"), () => {
+			_pick_device_dialog(frm, "Sync User Name from", (device) =>
+				_bdu_call("user_get_name", { device, enrollid })
+			);
+		}, __("Sync From Device"));
+
+		frm.add_custom_button(__("Credential"), () => {
+			_pick_device_dialog(frm, "Sync Credential from", (device) => _credential_pick(device, enrollid, "user_get_info"));
+		}, __("Sync From Device"));
+
+		frm.add_custom_button(__("Access Schedule"), () => {
+			_pick_device_dialog(frm, "Sync Access Schedule from", (device) =>
+				_bdu_call("user_get_access", { device, enrollid })
+			);
+		}, __("Sync From Device"));
+
+		frm.add_custom_button(__("Profile Note"), () => {
+			_pick_device_dialog(frm, "Sync Profile Note from", (device) =>
+				_bdu_call("user_get_profile", { device, enrollid })
+			);
+		}, __("Sync From Device"));
+
+		// ----- Push To Device -----
+		frm.add_custom_button(__("Credential"), () => {
+			_pick_device_dialog(frm, "Push Credential to", (device) => _push_credential_dialog(frm, device));
+		}, __("Push To Device"));
+
+		frm.add_custom_button(__("Access Schedule"), () => {
+			_pick_device_dialog(frm, "Push Access Schedule to", (device) => _push_access_dialog(frm, device));
+		}, __("Push To Device"));
+
+		frm.add_custom_button(__("Profile Note"), () => {
+			_pick_device_dialog(frm, "Push Profile Note to", (device) => _push_profile_dialog(frm, device));
+		}, __("Push To Device"));
+
+		// ----- Status -----
+		frm.add_custom_button(__("Enable User"), () => _bdu_call("user_enable", { user_name: frm.doc.name, enabled: 1 }), __("Status"));
+		frm.add_custom_button(__("Disable User"), () => _bdu_call("user_enable", { user_name: frm.doc.name, enabled: 0 }), __("Status"));
+
+		// ----- Advanced -----
+		frm.add_custom_button(__("Trigger Remote Enrollment"), () => {
+			_pick_device_dialog(frm, "Remote enroll on", (device) => _remote_enroll_dialog(frm, device));
+		}, __("Advanced"));
+
+		frm.add_custom_button(__("Delete Credential (single)"), () => {
+			_pick_device_dialog(frm, "Delete credential from", (device) => _delete_credential_dialog(frm, device));
+		}, __("Advanced"));
+
+		frm.add_custom_button(__("Delete Access Schedule"), () => {
+			_pick_device_dialog(frm, "Delete access schedule from", (device) => {
+				frappe.confirm(__("Delete access schedule on {0}?", [device]), () =>
+					_bdu_call("user_delete_access", { device, enrollid })
+				);
+			});
+		}, __("Advanced"));
+
+		// ----- Devices tab -----
+		frm.add_custom_button(__("Add to Another Device"), () => _add_to_device_dialog(frm), __("Devices"));
+	},
+});
+
+// ---------------------------------------------------------------------------
+// Credential helpers
+// ---------------------------------------------------------------------------
+
+function _credential_pick(device, enrollid, method) {
+	const d = new frappe.ui.Dialog({
+		title: __("Pick credential slot"),
+		fields: [
+			{ fieldname: "backupnum", fieldtype: "Int", label: __("backupnum"), reqd: 1, default: 0, description: "0-9 FP, 10 PWD, 11 Card, 20-27 Face, 30-37 Palm, 50 Photo" },
+		],
+		primary_action_label: __("Sync"),
+		primary_action(values) {
+			d.hide();
+			_bdu_call(method, { device, enrollid, backupnum: values.backupnum });
+		},
+	});
+	d.show();
+}
+
+function _push_credential_dialog(frm, device) {
+	const d = new frappe.ui.Dialog({
+		title: __("Push Credential to {0}", [device]),
+		fields: [
+			{ fieldname: "backupnum", fieldtype: "Int", label: __("backupnum"), reqd: 1, default: 11 },
+			{ fieldname: "record", fieldtype: "Data", label: __("Record (card no / password / template)"), reqd: 1 },
+			{ fieldname: "admin", fieldtype: "Int", label: __("Admin level"), default: 0 },
+		],
+		primary_action_label: __("Push"),
+		primary_action(values) {
+			d.hide();
+			_bdu_call("user_set_info", {
+				device, enrollid: frm.doc.enrollid,
+				backupnum: values.backupnum, record: values.record,
+				admin: values.admin, name: frm.doc.user_name,
+			});
+		},
+	});
+	d.show();
+}
+
+function _push_access_dialog(frm, device) {
+	const d = new frappe.ui.Dialog({
+		title: __("Push Access Schedule to {0}", [device]),
+		fields: [
+			{ fieldname: "weekzone", fieldtype: "Int", label: __("Week zone"), reqd: 1, default: 1 },
+			{ fieldname: "group", fieldtype: "Int", label: __("Group"), default: 0 },
+			{ fieldname: "starttime", fieldtype: "Data", label: __("Start date (YYYY-MM-DD)"), reqd: 1 },
+			{ fieldname: "endtime", fieldtype: "Data", label: __("End date (YYYY-MM-DD)"), reqd: 1 },
+			{ fieldname: "weekzone2", fieldtype: "Int", label: __("Week zone 2 (optional)") },
+			{ fieldname: "weekzone3", fieldtype: "Int", label: __("Week zone 3 (optional)") },
+			{ fieldname: "weekzone4", fieldtype: "Int", label: __("Week zone 4 (optional)") },
+		],
+		primary_action_label: __("Push"),
+		primary_action(values) {
+			d.hide();
+			_bdu_call("user_set_access", { device, enrollid: frm.doc.enrollid, ...values });
+		},
+	});
+	d.show();
+}
+
+function _push_profile_dialog(frm, device) {
+	const d = new frappe.ui.Dialog({
+		title: __("Push Profile Note to {0}", [device]),
+		fields: [{ fieldname: "profile", fieldtype: "Small Text", label: __("Profile text"), default: frm.doc.user_profile_note || "" }],
+		primary_action_label: __("Push"),
+		primary_action(values) {
+			d.hide();
+			_bdu_call("user_set_profile", { device, enrollid: frm.doc.enrollid, profile: values.profile });
+		},
+	});
+	d.show();
+}
+
+function _remote_enroll_dialog(frm, device) {
+	const d = new frappe.ui.Dialog({
+		title: __("Trigger Remote Enrollment on {0}", [device]),
+		fields: [
+			{ fieldname: "backupnum", fieldtype: "Int", label: __("backupnum (0-9 FP, 11 Card, 20-27 Face)"), reqd: 1, default: 0 },
+			{ fieldname: "admin", fieldtype: "Int", label: __("Admin level (0=normal, 10=admin)"), default: 0 },
+		],
+		primary_action_label: __("Prompt Device"),
+		primary_action(values) {
+			d.hide();
+			_bdu_call("user_remote_enroll", {
+				device, enrollid: frm.doc.enrollid,
+				backupnum: values.backupnum, admin: values.admin, name: frm.doc.user_name,
+			});
+		},
+	});
+	d.show();
+}
+
+function _delete_credential_dialog(frm, device) {
+	const d = new frappe.ui.Dialog({
+		title: __("Delete Credential from {0}", [device]),
+		fields: [{ fieldname: "backupnum", fieldtype: "Int", label: __("backupnum (13 = delete all)"), reqd: 1, default: 13 }],
+		primary_action_label: __("Delete"),
+		primary_action(values) {
+			d.hide();
+			frappe.confirm(__("Delete credential slot {0} on {1}?", [values.backupnum, device]), () =>
+				_bdu_call("user_delete", { device, enrollid: frm.doc.enrollid, backupnum: values.backupnum })
+			);
+		},
+	});
+	d.show();
+}
+
+// ---------------------------------------------------------------------------
+// Devices tab -- add to another device
+// ---------------------------------------------------------------------------
+
+function _add_to_device_dialog(frm) {
+	const employee = frm.doc.employee;
+	frappe.call({
+		method: "bioroles_device.api.list_devices_not_assigned_to_employee",
+		args: { employee: employee || "" },
+		callback: (r) => {
+			let devices = r.message || [];
+			if (!devices.length && !employee) {
+				// If no employee is set, fall back to a plain Bio Device list
+				frappe.db.get_list("Bio Device", { fields: ["name", "model_name", "status"], limit: 100 }).then((all) => {
+					if (!all.length) { frappe.msgprint(__("No devices available.")); return; }
+					_render_add_to_device(frm, all);
+				});
+				return;
+			}
+			if (!devices.length) { frappe.msgprint(__("This employee is already enrolled on every device.")); return; }
+			_render_add_to_device(frm, devices);
+		},
+	});
+}
+
+function _render_add_to_device(frm, devices) {
+	const d = new frappe.ui.Dialog({
+		title: __("Add to Another Device"),
+		fields: [
+			{ fieldname: "device", fieldtype: "Select", label: __("Device"), options: devices.map((x) => x.name).join("\n"), reqd: 1 },
+			{
+				fieldname: "action",
+				fieldtype: "Select",
+				label: __("Mode"),
+				options: ["metadata", "remote_enroll", "copy_from_primary"].join("\n"),
+				default: "copy_from_primary",
+			},
+		],
+		primary_action_label: __("Add"),
+		primary_action(values) {
+			d.hide();
+			frappe.call({
+				method: "bioroles_device.api.assign_user_to_devices",
+				args: { user_name: frm.doc.name, devices: JSON.stringify([values.device]) },
+				callback: () => {
+					frappe.show_alert({ message: __("Added to {0}", [values.device]), indicator: "green" });
+					frm.reload_doc();
+				},
+			});
+		},
+	});
+	d.show();
 }

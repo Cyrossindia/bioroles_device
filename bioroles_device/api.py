@@ -36,6 +36,8 @@ BACKUPNUM_TYPE = {
 	**{i: "Face" for i in range(20, 28)},
 	**{i: "Palm" for i in range(30, 38)},
 	50: "Photo",
+	**{i: "Palm" for i in range(30, 38)},
+	50: "Photo",
 }
 
 MODE_MAP = {0: "0 - Fingerprint", 1: "1 - Card", 2: "2 - Password"}
@@ -165,23 +167,35 @@ def _resolve_enrollid_conflict(incoming_enrollid, incoming_name, device_sn):
 
 @frappe.whitelist(allow_guest=True)
 def register(**kwargs):
-	"""Handle the 'reg' message from a device."""
+	"""Handle the 'reg' message from a device.
+
+	Proven payload shape (from main branch):
+	  {"cmd":"reg", "sn":"...", "cpusn":"...", "devinfo":{"modelname":..., "firmware":..., "mac":..., "usersize":..., ...}}
+
+	The device identity and capacity info sits INSIDE the nested `devinfo` block --
+	not at the top level. The main branch worked because it passed devinfo through.
+	"""
 	data = _payload(kwargs)
 	sn = data.get("sn")
 	if not sn:
 		return {}
-	fields = {
-		"model_name": data.get("devname") or data.get("model"),
-		"firmware": data.get("firmware"),
-		"mac": data.get("mac"),
-		"fpalgo": data.get("fpalgo"),
-		"usersize": data.get("usersize"), "fpsize": data.get("fpsize"),
-		"cardsize": data.get("cardsize"), "pwdsize": data.get("pwdsize"),
-		"logsize": data.get("logsize"),
-		"useduser": data.get("useduser"), "usedfp": data.get("usedfp"),
-		"usedcard": data.get("usedcard"), "usedpwd": data.get("usedpwd"),
-		"usedlog": data.get("usedlog"), "usednewlog": data.get("usednewlog"),
-	}
+	devinfo = data.get("devinfo") or {}
+	if not isinstance(devinfo, dict):
+		devinfo = {}
+	# Translate 'modelname' key the device uses to 'model_name' field on the DocType.
+	# Everything else maps straight through.
+	fields = {}
+	for src in (
+		"modelname", "usersize", "fpsize", "cardsize", "pwdsize", "logsize",
+		"useduser", "usedfp", "usedcard", "usedpwd", "usedlog", "usednewlog",
+		"fpalgo", "firmware", "mac",
+	):
+		if src in devinfo:
+			target = "model_name" if src == "modelname" else src
+			fields[target] = devinfo[src]
+	# cpusn sits at the top level of the reg payload, not inside devinfo.
+	if data.get("cpusn") is not None:
+		fields["cpusn"] = data.get("cpusn")
 	doc = _get_or_create_device(sn, fields)
 	return {
 		"cloudtime": _now().strftime("%Y-%m-%d %H:%M:%S"),
@@ -226,11 +240,16 @@ def ingest_logs(**kwargs):
 
 @frappe.whitelist(allow_guest=True)
 def ingest_user(**kwargs):
-	"""
-	Handle 'senduser' from a device: device just enrolled a user.
-	Look up by enrollid; if not found, create. If found with a different device set,
-	add this device to assigned_devices.
-	"""
+	"""Handle 'senduser' from a device. All exceptions caught, logged, and swallowed
+	so the bridge never retries on them -- read Error Log on Frappe for the real trace."""
+	try:
+		return _ingest_user_impl(kwargs)
+	except Exception:
+		frappe.log_error(frappe.get_traceback(), "ingest_user failed")
+		return {"cloudtime": _now().strftime("%Y-%m-%d %H:%M:%S"), "error": "logged"}
+
+
+def _ingest_user_impl(kwargs):
 	data = _payload(kwargs)
 	sn = data.get("sn")
 	enrollid = data.get("enrollid")
@@ -262,24 +281,46 @@ def ingest_user(**kwargs):
 		if data.get("name") and not user.user_name:
 			user.user_name = data.get("name")
 
-	# Append or update the credential row from the device's push
+	if not user:
+		# Still no user doc -- something fundamental is wrong with the schema.
+		frappe.log_error(
+			f"Could not get/create Bio Device User for enrollid={enrollid}",
+			"ingest_user: no user doc",
+		)
+		return {"cloudtime": _now().strftime("%Y-%m-%d %H:%M:%S")}
+
+	# Append or update the credential row from the device's push.
+	# Use getattr with default so missing child-table field doesn't AttributeError.
 	backupnum = data.get("backupnum")
 	record = data.get("record")
 	if backupnum is not None and record:
 		cred_type = BACKUPNUM_TYPE.get(backupnum, "Fingerprint")
-		row = next((r for r in user.credentials if r.backupnum == backupnum), None)
+		creds = getattr(user, "credentials", None) or []
+		row = next((r for r in creds if getattr(r, "backupnum", None) == backupnum), None)
 		if not row:
-			row = user.append("credentials", {})
-			row.backupnum = backupnum
-		row.credential_type = cred_type
-		if cred_type in ("Card", "Password"):
-			row.record_text = record
-		else:
-			row.record_blob = record
+			try:
+				row = user.append("credentials", {})
+				row.backupnum = backupnum
+			except Exception:
+				row = None
+		if row is not None:
+			row.credential_type = cred_type
+			if cred_type in ("Card", "Password"):
+				row.record_text = record
+			else:
+				row.record_blob = record
 
-	# Record the assignment for this device
-	_ensure_assignment(user, sn, status="Enrolled")
-	user.save(ignore_permissions=True)
+	# Record the assignment for this device. Guarded in case assigned_devices
+	# field isn't present on the deployed DocType yet.
+	try:
+		_ensure_assignment(user, sn, status="Enrolled")
+	except Exception:
+		frappe.log_error(frappe.get_traceback(), "_ensure_assignment failed")
+
+	try:
+		user.save(ignore_permissions=True)
+	except Exception:
+		frappe.log_error(frappe.get_traceback(), "user.save failed in ingest_user")
 
 	return {"cloudtime": _now().strftime("%Y-%m-%d %H:%M:%S")}
 
@@ -319,8 +360,86 @@ def _parse_getusername(sn, data):
 		user.save(ignore_permissions=True)
 
 
+def _int_to_ip(n):
+	"""Convert a uint32 (big-endian) to dotted-decimal, e.g. 3232235562 -> '192.168.0.42'.
+	Devices send IP addresses as integers in the getdevinfo reply.
+	"""
+	if n is None or n in ("", 0):
+		return None
+	try:
+		n = int(n)
+	except (TypeError, ValueError):
+		return None
+	return f"{(n >> 24) & 0xFF}.{(n >> 16) & 0xFF}.{(n >> 8) & 0xFF}.{n & 0xFF}"
+
+
+def _parse_getdevinfo(sn, data):
+	"""Device replied to a getdevinfo query with its CONFIGURATION (not identity).
+
+	Model/firmware/mac/capacity come from the 'reg' message handled by register(),
+	NOT from getdevinfo. This parser writes config fields: device_id, language,
+	volume, verify_mode, network settings, etc.
+	"""
+	if not sn or not data.get("result", True):
+		return
+	if not frappe.db.exists("Bio Device", sn):
+		return
+	doc = frappe.get_doc("Bio Device", sn)
+	# Flat config fields (main-branch mapping)
+	for src, target in [
+		("deviceid", "device_id"),
+		("language", "language"),
+		("volume", "volume"),
+		("screensaver", "screensaver"),
+		("userfpnum", "user_fp_num"),
+		("loghint", "log_hint"),
+		("reverifytime", "reverify_time"),
+	]:
+		if src in data and hasattr(doc, target):
+			try:
+				doc.set(target, data[src])
+			except Exception:
+				pass
+	if "sleep" in data and hasattr(doc, "sleep_mode"):
+		doc.sleep_mode = bool(data["sleep"])
+	# Network config: LAN / WLAN / Server. Convert uint32 to dotted IP.
+	network_map = [
+		# LAN
+		("netipaddress", "lan_ip", True),
+		("netmask", "lan_subnet", True),
+		("netgateway", "lan_gateway", True),
+		("netportnum", "lan_port", False),
+		("use_eth_dhcp", "lan_dhcp", False),
+		# WLAN
+		("wlan_ip_address", "wlan_ip", True),
+		("wlan_net_mask", "wlan_subnet", True),
+		("wlan_gateway", "wlan_gateway", True),
+		("wlan_ssid", "wlan_ssid", False),
+		("wlan_pwd", "wlan_password", False),
+		("use_wlan", "wlan_enabled", False),
+		("use_wlan_dhcp", "wlan_dhcp", False),
+		# Server
+		("serverip", "server_ip", True),
+		("server_dns_name", "server_hostname", False),
+		("serverport", "server_port", False),
+	]
+	for src, target, is_ip in network_map:
+		if src in data and hasattr(doc, target):
+			v = _int_to_ip(data[src]) if is_ip else data[src]
+			if v is not None:
+				try:
+					doc.set(target, v)
+				except Exception:
+					pass
+	try:
+		doc.save(ignore_permissions=True)
+	except Exception:
+		frappe.log_error(frappe.get_traceback(), "_parse_getdevinfo save failed")
+
+
 REPLY_PARSERS = {
 	"getusername": _parse_getusername,
+	"getdevinfo": _parse_getdevinfo,
 	# Add more as needed. The dispatcher is extensible; most replies just need
 	# to flip the Command Queue row's status, which _mark_queue_acked handles.
 }
@@ -775,3 +894,344 @@ def wipe_user_data(confirm=None):
 	frappe.db.sql("delete from `tabBio Device Command Queue`")
 	frappe.db.commit()
 	return {"wiped": True, "at": _now().strftime("%Y-%m-%d %H:%M:%S")}
+
+
+# =============================================================================
+# Per-user reply parsers and command methods (restored from main branch)
+# =============================================================================
+
+def _notify_user_form(user_name):
+	"""Fire realtime so an open Bio Device User form auto-refreshes."""
+	try:
+		frappe.publish_realtime("bio_device_user_updated", {"user": user_name}, user=None, after_commit=True)
+	except Exception:
+		pass
+
+
+def _parse_getuserinfo(sn, data):
+	"""Device replied to getuserinfo for one user's credential slot."""
+	if not data.get("result"):
+		return
+	user = _find_user_by_enrollid(data.get("enrollid"))
+	if not user:
+		return
+	backupnum = data.get("backupnum")
+	record = data.get("record")
+	cred_type = BACKUPNUM_TYPE.get(backupnum, "Fingerprint")
+	row = next((r for r in (user.credentials or []) if r.backupnum == backupnum), None)
+	if not row:
+		row = user.append("credentials", {})
+		row.backupnum = backupnum
+	row.credential_type = cred_type
+	if cred_type in ("Card", "Password"):
+		row.record_text = record
+	else:
+		row.record_blob = record
+	try:
+		user.save(ignore_permissions=True)
+		_notify_user_form(user.name)
+	except Exception:
+		frappe.log_error(frappe.get_traceback(), "_parse_getuserinfo save failed")
+
+
+def _parse_getuserlock(sn, data):
+	"""Device replied to getuserlock with the user's access schedule."""
+	if not data.get("result"):
+		return
+	user = _find_user_by_enrollid(data.get("enrollid"))
+	if not user:
+		return
+	for src, target in [
+		("weekzone", "user_weekzone"),
+		("group", "user_group"),
+		("starttime", "user_starttime"),
+		("endtime", "user_endtime"),
+	]:
+		if src in data and hasattr(user, target):
+			try:
+				user.set(target, data[src])
+			except Exception:
+				pass
+	try:
+		user.save(ignore_permissions=True)
+		_notify_user_form(user.name)
+	except Exception:
+		frappe.log_error(frappe.get_traceback(), "_parse_getuserlock save failed")
+
+
+def _parse_getuserprofile(sn, data):
+	"""Device replied to getuserprofile. enrollid=0 is the public message."""
+	if not data.get("result"):
+		return
+	enrollid = data.get("enrollid")
+	if enrollid == 0:
+		if frappe.db.exists("Bio Device", sn):
+			try:
+				frappe.db.set_value("Bio Device", sn, "public_message", data.get("record", ""))
+			except Exception:
+				pass
+		return
+	user = _find_user_by_enrollid(enrollid)
+	if user and hasattr(user, "user_profile_note"):
+		try:
+			user.set("user_profile_note", data.get("record", ""))
+			user.save(ignore_permissions=True)
+			_notify_user_form(user.name)
+		except Exception:
+			pass
+
+
+# Extend dispatcher with the user-scoped reply parsers
+REPLY_PARSERS.update({
+	"getuserinfo": _parse_getuserinfo,
+	"getuserlock": _parse_getuserlock,
+	"getuserprofile": _parse_getuserprofile,
+})
+
+
+# -----------------------------------------------------------------------------
+# User-scoped action commands (take device + enrollid)
+# -----------------------------------------------------------------------------
+
+@frappe.whitelist()
+def user_get_name(device, enrollid):
+	return enqueue_command(device, {"cmd": "getusername", "enrollid": int(enrollid)})
+
+
+@frappe.whitelist()
+def user_get_info(device, enrollid, backupnum):
+	return enqueue_command(device, {
+		"cmd": "getuserinfo",
+		"enrollid": int(enrollid),
+		"backupnum": int(backupnum),
+	})
+
+
+@frappe.whitelist()
+def user_get_access(device, enrollid):
+	return enqueue_command(device, {"cmd": "getuserlock", "enrollid": int(enrollid)})
+
+
+@frappe.whitelist()
+def user_get_profile(device, enrollid):
+	return enqueue_command(device, {"cmd": "getuserprofile", "enrollid": int(enrollid)})
+
+
+@frappe.whitelist()
+def user_set_name(device, enrollid, name):
+	return enqueue_command(device, {
+		"cmd": "setusername",
+		"count": 1,
+		"record": [{"enrollid": int(enrollid), "name": name}],
+	})
+
+
+@frappe.whitelist()
+def user_set_info(device, enrollid, backupnum, record, admin=0, name=None):
+	user_name = name
+	if not user_name:
+		user = _find_user_by_enrollid(enrollid)
+		user_name = (user.user_name if user else "") or ""
+	return enqueue_command(device, {
+		"cmd": "setuserinfo",
+		"enrollid": int(enrollid),
+		"name": user_name,
+		"backupnum": int(backupnum),
+		"admin": int(admin),
+		"record": record,
+	})
+
+
+@frappe.whitelist()
+def user_set_access(device, enrollid, weekzone, starttime, endtime,
+                    weekzone2=None, weekzone3=None, weekzone4=None, group=0):
+	rec = {
+		"enrollid": int(enrollid),
+		"weekzone": int(weekzone),
+		"group": int(group),
+		"starttime": starttime,
+		"endtime": endtime,
+	}
+	if weekzone2:
+		rec["weekzone2"] = int(weekzone2)
+	if weekzone3:
+		rec["weekzone3"] = int(weekzone3)
+	if weekzone4:
+		rec["weekzone4"] = int(weekzone4)
+	return enqueue_command(device, {"cmd": "setuserlock", "count": 1, "record": [rec]})
+
+
+@frappe.whitelist()
+def user_set_profile(device, enrollid, profile):
+	return enqueue_command(device, {
+		"cmd": "setuserprofile",
+		"enrollid": int(enrollid),
+		"profile": profile,
+	})
+
+
+@frappe.whitelist()
+def user_delete(device, enrollid, backupnum=13):
+	"""backupnum=13 deletes everything (name + all credentials)."""
+	return enqueue_command(device, {
+		"cmd": "deleteuser",
+		"enrollid": int(enrollid),
+		"backupnum": int(backupnum),
+	})
+
+
+@frappe.whitelist()
+def user_delete_access(device, enrollid):
+	return enqueue_command(device, {
+		"cmd": "deleteuserlock",
+		"enrollid": int(enrollid),
+	})
+
+
+@frappe.whitelist()
+def user_remote_enroll(device, enrollid, backupnum, name=None, admin=0):
+	"""Prompt the device to run a fresh enrollment for this user+slot."""
+	if not name:
+		user = _find_user_by_enrollid(enrollid)
+		name = (user.user_name if user else "") or ""
+	return enqueue_command(device, {
+		"cmd": "adduser",
+		"enrollid": int(enrollid),
+		"backupnum": int(backupnum),
+		"admin": int(admin),
+		"name": name,
+		"flag": 10,
+	})
+
+
+# -----------------------------------------------------------------------------
+# Device-level admin/clean commands
+# -----------------------------------------------------------------------------
+
+@frappe.whitelist()
+def clean_admins(device):
+	"""Demote all admins on the device back to normal users."""
+	return enqueue_command(device, {"cmd": "cleanadmin"})
+
+
+# -----------------------------------------------------------------------------
+# Bulk enrollment + employee-browser helpers (adapted for multi-device schema)
+# -----------------------------------------------------------------------------
+
+@frappe.whitelist()
+def list_employees_not_on_device(device):
+	"""Employees who are NOT yet on this device (via assigned_devices child table)."""
+	return frappe.db.sql(
+		"""
+		select e.name, e.employee_name, e.department
+		from `tabEmployee` e
+		where e.status = 'Active'
+		  and not exists (
+		    select 1
+		    from `tabBio Device User` u
+		    join `tabBio Device Assignment` a on a.parent = u.name
+		    where u.employee = e.name and a.device = %s
+		  )
+		order by e.employee_name asc
+		limit 200
+		""",
+		(device,),
+		as_dict=True,
+	)
+
+
+@frappe.whitelist()
+def list_devices_not_assigned_to_employee(employee):
+	"""Devices this employee's Bio Device User is NOT on yet."""
+	if not employee:
+		return []
+	return frappe.db.sql(
+		"""
+		select d.name, d.model_name, d.status
+		from `tabBio Device` d
+		where not exists (
+		    select 1
+		    from `tabBio Device User` u
+		    join `tabBio Device Assignment` a on a.parent = u.name
+		    where u.employee = %s and a.device = d.name
+		)
+		order by d.name asc
+		""",
+		(employee,),
+		as_dict=True,
+	)
+
+
+@frappe.whitelist()
+def bulk_enroll_users(device, employees, action="metadata"):
+	"""Add multiple Employees to one device. employees: JSON list of Employee ids.
+	action: 'metadata' (just link), 'remote_enroll' (also queue adduser prompt),
+	        or 'copy_from_primary' (copy credentials from another device the employee is on).
+	"""
+	if isinstance(employees, str):
+		employees = json.loads(employees)
+	created, skipped, errors = [], [], []
+	for emp in employees:
+		try:
+			# Find or create the person-centric Bio Device User
+			existing_bdu = frappe.db.get_value("Bio Device User", {"employee": emp}, "name")
+			if existing_bdu:
+				user = frappe.get_doc("Bio Device User", existing_bdu)
+				# Already on this device?
+				if any(r.device == device for r in (user.assigned_devices or [])):
+					skipped.append({"employee": emp, "reason": "already enrolled", "existing": existing_bdu})
+					continue
+			else:
+				# Create new person with a next-free enrollid
+				next_id = _next_free_enrollid()
+				emp_name = frappe.db.get_value("Employee", emp, "employee_name") or emp
+				user = frappe.get_doc({
+					"doctype": "Bio Device User",
+					"enrollid": next_id,
+					"user_key": f"BDU-{next_id}",
+					"user_name": emp_name,
+					"employee": emp,
+					"admin": "0 - Normal",
+					"enabled": 1,
+				})
+				user.insert(ignore_permissions=True)
+
+			_ensure_assignment(user, device, status="Pending")
+			user.save(ignore_permissions=True)
+			created.append({"employee": emp, "user": user.name, "enrollid": user.enrollid})
+
+			if action == "remote_enroll":
+				enqueue_command(device, {
+					"cmd": "adduser",
+					"enrollid": int(user.enrollid),
+					"backupnum": 0,
+					"admin": 0,
+					"name": user.user_name or "",
+					"flag": 10,
+				})
+			elif action == "copy_from_primary":
+				# Push whatever credentials this person already has on another device
+				for cred in (user.credentials or []):
+					record = cred.record_text if cred.credential_type in ("Card", "Password") else cred.record_blob
+					if not record:
+						continue
+					enqueue_command(device, {
+						"cmd": "setuserinfo",
+						"enrollid": int(user.enrollid),
+						"name": user.user_name or "",
+						"backupnum": cred.backupnum,
+						"admin": 0,
+						"record": record,
+					})
+			else:
+				# metadata-only: still push the name so device shows something sensible
+				enqueue_command(device, {
+					"cmd": "setusername",
+					"count": 1,
+					"record": [{"enrollid": int(user.enrollid), "name": user.user_name or ""}],
+				})
+		except Exception as e:
+			errors.append({"employee": emp, "error": str(e)})
+			frappe.log_error(frappe.get_traceback(), f"bulk_enroll_users failed for {emp}")
+
+	return {"created": created, "skipped": skipped, "errors": errors}
