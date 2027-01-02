@@ -1,9 +1,8 @@
 // Bio Device User form script — person-centric (enrollid = unique identifier)
-// Per-user operation menus restored from main branch:
-//   Sync From Device: User Name, Credential, Access Schedule, Profile Note
-//   Push To Device:   Credential, Access Schedule, Profile Note
-//   Status:           Enable User, Disable User
-//   Advanced:         Trigger Remote Enrollment, Delete Credential, Delete Access Schedule
+// Menus (post-trim 2027-01-02):
+//   Sync From Device: Credential, Access Schedule, Profile Note
+//   Push To Device:   Credential, Access Schedule, Profile Note, Enable/Disable toggle
+//   Advanced:         Trigger Remote Enrollment, Delete User from Device, Delete Access Schedule
 // Devices tab: list of assigned_devices with Add / Remove actions
 
 function _bdu_call(method, args, callback) {
@@ -43,12 +42,7 @@ frappe.ui.form.on("Bio Device User", {
 		const enrollid = frm.doc.enrollid;
 
 		// ----- Sync From Device -----
-		frm.add_custom_button(__("User Name"), () => {
-			_pick_device_dialog(frm, "Sync User Name from", (device) =>
-				_bdu_call("user_get_name", { device, enrollid })
-			);
-		}, __("Sync From Device"));
-
+		// Removed: "User Name" (name is already stored in Frappe, rarely useful to re-pull).
 		frm.add_custom_button(__("Credential"), () => {
 			_pick_device_dialog(frm, "Sync Credential from", (device) => _credential_pick(device, enrollid, "user_get_info"));
 		}, __("Sync From Device"));
@@ -78,17 +72,40 @@ frappe.ui.form.on("Bio Device User", {
 			_pick_device_dialog(frm, "Push Profile Note to", (device) => _push_profile_dialog(frm, device));
 		}, __("Push To Device"));
 
-		// ----- Status -----
-		frm.add_custom_button(__("Enable User"), () => _bdu_call("user_enable", { user_name: frm.doc.name, enabled: 1 }), __("Status"));
-		frm.add_custom_button(__("Disable User"), () => _bdu_call("user_enable", { user_name: frm.doc.name, enabled: 0 }), __("Status"));
+		// Status toggle: one smart button that reads the current Enabled checkbox value
+		// and pushes the opposite state. Replaces the old separate Enable/Disable dropdown.
+		const isEnabled = !!frm.doc.enabled;
+		frm.add_custom_button(
+			isEnabled ? __("Disable User on Devices") : __("Enable User on Devices"),
+			() => {
+				const nextState = isEnabled ? 0 : 1;
+				frappe.confirm(
+					__("{0} this user on all assigned devices?", [isEnabled ? __("Disable") : __("Enable")]),
+					() => {
+						_bdu_call("user_enable", { user_name: frm.doc.name, enabled: nextState }, () => {
+							// Reflect new state on the form
+							frm.set_value("enabled", nextState);
+							frm.save();
+						});
+					}
+				);
+			},
+			__("Push To Device")
+		);
 
 		// ----- Advanced -----
 		frm.add_custom_button(__("Trigger Remote Enrollment"), () => {
 			_pick_device_dialog(frm, "Remote enroll on", (device) => _remote_enroll_dialog(frm, device));
 		}, __("Advanced"));
 
-		frm.add_custom_button(__("Delete Credential (single)"), () => {
-			_pick_device_dialog(frm, "Delete credential from", (device) => _delete_credential_dialog(frm, device));
+		// Replaces "Delete Credential (single)" with a full user delete from a device.
+		frm.add_custom_button(__("Delete User from Device"), () => {
+			_pick_device_dialog(frm, "Delete user from", (device) => {
+				frappe.confirm(
+					__("Delete this user (enrollid {0}) completely from {1}? This removes name and all credentials.", [enrollid, device]),
+					() => _bdu_call("user_delete", { device, enrollid, backupnum: 13 })
+				);
+			});
 		}, __("Advanced"));
 
 		frm.add_custom_button(__("Delete Access Schedule"), () => {
@@ -99,10 +116,8 @@ frappe.ui.form.on("Bio Device User", {
 			});
 		}, __("Advanced"));
 
-		// ----- Devices tab -----
-		frm.add_custom_button(__("Add to Another Device"), () => _add_to_device_dialog(frm), __("Devices"));
-		frm.add_custom_button(__("Refresh"), () => _render_assigned_devices(frm), __("Devices"));
-
+		// Devices tab: inline "+ Add to Device" / "Refresh" buttons live inside the
+		// HTML wrapper (see _render_assigned_devices). No dropdown needed.
 		_render_assigned_devices(frm);
 	},
 });
